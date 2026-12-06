@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-function CopyButton({ code, isDark }) {
+function CopyButton({ code, isDark, style }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -35,6 +35,7 @@ function CopyButton({ code, isDark }) {
         fontSize: 12,
         fontWeight: 600,
         transition: "all 0.2s ease",
+        ...style,
       }}
     >
       {copied ? "Copied!" : "Copy"}

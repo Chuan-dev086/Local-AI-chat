@@ -8,9 +8,7 @@ import { Button, TextField, Tooltip } from "@mui/material";
 import { ContentCopy, Edit, Refresh, Check } from "@mui/icons-material";
 import { getMessageBubbleStyles, getThemeStyles } from "../theme/theme";
 import { stabilizeStreamingMarkdown } from "../utils/streamingMarkdown";
-import CopyButton from "./CopyButton";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { nightOwl } from "react-syntax-highlighter/dist/esm/styles/prism";
+import CodeBlock from "./CodeBlock";
 
 // 格式化相对时间
 function formatRelativeTime(dateString) {
@@ -52,6 +50,7 @@ function MessageBubble({
   onEditMessage,
   onRegenerate,
   onStop,
+  onExplainCode,
 }) {
   const { isDark, colors } = getThemeStyles(theme);
   const isUser = message.role === "user";
@@ -225,27 +224,7 @@ function MessageBubble({
                     }
 
                     // 如果是代码块，使用 SyntaxHighlighter 渲染
-                    return (
-                      <div style={styles.markdown.codeBlockWrapper}>
-                        <CopyButton code={codeText} isDark={isDark} />
-                        <SyntaxHighlighter
-                          style={nightOwl}
-                          language={match ? match[1] : "text"} // 自动识别语言
-                          PreTag="div"
-                          customStyle={{
-                            margin: 0,
-                            borderRadius: 8,
-                            padding: "14px 48px 14px 14px",
-                            fontSize: 13,
-                            lineHeight: 1.55,
-                            backgroundColor: "#0d1117",
-                            border: "1px solid #30363d",
-                          }}
-                        >
-                          {codeText}
-                        </SyntaxHighlighter>
-                      </div>
-                    );
+                    return <CodeBlock code={codeText} language={match ? match[1] : "text"} isDark={isDark} isStreaming={isStreaming} loading={loading} onExplain={onExplainCode} />;
                   },
                 }}
               >
