@@ -10,6 +10,14 @@ import {
   Typography,
   ListItemIcon,
   ListItemText,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Button,
+  Slider,
+  Tooltip,
+  Badge,
 } from "@mui/material";
 import {
   ArrowUpward,
@@ -24,6 +32,7 @@ import {
   ManageAccounts as PromptIcon,
   Tune as SystemPromptIcon,
   MenuBook,
+  Tune,
 } from "@mui/icons-material";
 import { useState, useRef } from "react";
 import { getChatInputStyles } from "../theme/theme";
@@ -36,6 +45,9 @@ function ChatInput({
   theme,
   attachedFile,
   models = [],
+  modelOptions,
+  onUpdateModelOption,
+  onResetModelOptions,
   customPrompts = [],
   onAttachFile,
   onRemoveFile,
@@ -61,7 +73,10 @@ function ChatInput({
   // 菜单控制
   const [settingsAnchor, setSettingsAnchor] = useState(null);
   const [modelAnchor, setModelAnchor] = useState(null);
+  const [parameterOpen, setParameterOpen] = useState(false);
   const fileInputRef = useRef(null);
+  const defaults = { temperature: 0.7, top_p: 0.9, num_ctx: 4096 };
+  const optionsChanged = modelOptions && Object.keys(defaults).some((key) => modelOptions[key] !== defaults[key]);
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
@@ -534,6 +549,17 @@ function ChatInput({
           </svg>
         </Box>
 
+        <Tooltip title="Model Parameters">
+          <IconButton
+            aria-label="Model Parameters"
+            onClick={() => setParameterOpen(true)}
+            disabled={loading}
+            sx={{ mb: 0.5, color: theme === "dark" ? "#cbd5e1" : "text.secondary", position: "relative" }}
+          >
+            <Badge color="primary" variant="dot" invisible={!optionsChanged}><Tune fontSize="small" /></Badge>
+          </IconButton>
+        </Tooltip>
+
         <Menu
           anchorEl={modelAnchor}
           open={Boolean(modelAnchor)}
@@ -567,6 +593,22 @@ function ChatInput({
             </MenuItem>
           ))}
         </Menu>
+
+        <Dialog open={parameterOpen} onClose={() => setParameterOpen(false)} fullWidth maxWidth="xs">
+          <DialogTitle>Model Parameters</DialogTitle>
+          <DialogContent>
+            <Box sx={{ display: "flex", gap: 1, mb: 2 }}>
+              {[['Precise', 0.2], ['Balanced', 0.7], ['Creative', 1.0]].map(([label, value]) => <Button key={label} size="small" variant={modelOptions?.temperature === value ? "contained" : "outlined"} onClick={() => onUpdateModelOption?.("temperature", value)}>{label} ({value})</Button>)}
+            </Box>
+            <Typography gutterBottom>Temperature: {modelOptions?.temperature?.toFixed(1)}</Typography>
+            <Slider value={modelOptions?.temperature ?? 0.7} min={0} max={2} step={0.1} onChange={(_, value) => onUpdateModelOption?.("temperature", value)} valueLabelDisplay="auto" />
+            <Typography gutterBottom>Top P: {modelOptions?.top_p?.toFixed(2)}</Typography>
+            <Slider value={modelOptions?.top_p ?? 0.9} min={0.1} max={1} step={0.05} onChange={(_, value) => onUpdateModelOption?.("top_p", value)} valueLabelDisplay="auto" />
+            <Typography gutterBottom>Context window: {modelOptions?.num_ctx}</Typography>
+            <Slider value={modelOptions?.num_ctx ?? 4096} min={2048} max={16384} step={null} marks={[{ value: 2048, label: "2K" }, { value: 4096, label: "4K" }, { value: 8192, label: "8K" }, { value: 16384, label: "16K" }]} onChange={(_, value) => onUpdateModelOption?.("num_ctx", value)} valueLabelDisplay="auto" />
+          </DialogContent>
+          <DialogActions><Button onClick={onResetModelOptions}>Reset to Defaults</Button><Button onClick={() => setParameterOpen(false)} variant="contained">Done</Button></DialogActions>
+        </Dialog>
 
         <IconButton
           onClick={loading ? onStop : onSendMessage}

@@ -9,7 +9,7 @@ const toApiMessage = (m) => {
   return { role: m.role, content: m.content };
 };
 
-export function useChatStream({ activeSession, models, patchSession, patchMessage, setNotice } = {}) {
+export function useChatStream({ activeSession, models, modelOptions, patchSession, patchMessage, setNotice } = {}) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [attachedFile, setAttachedFile] = useState(null);
@@ -23,7 +23,7 @@ export function useChatStream({ activeSession, models, patchSession, patchMessag
     const flush = () => { if (frame !== null) { cancelAnimationFrame(frame); frame = null; } if (!pending) return; const text = pending; pending = ""; patchMessage(activeSession.id, assistantId, (m) => ({ ...m, content: m.content + text })); finalMessages = finalMessages.map((m) => m.id === assistantId ? { ...m, content: m.content + text } : m); };
     const schedule = () => { if (frame === null) frame = requestAnimationFrame(flush); };
     try {
-      await streamChat({ sessionId: activeSession.id, message: toApiMessage(userMessage).content, mode: activeSession.mode, model: sessionPatch.model || activeSession.model, systemPrompt: activeSession.systemPrompt, messages: [...baseMessages, userMessage].map(toApiMessage), useRag, signal: controller.signal, onRagSources: (sources) => { const ragSources = sources.slice(0, 20); patchMessage(activeSession.id, assistantId, (m) => ({ ...m, ragSources })); finalMessages = finalMessages.map((m) => m.id === assistantId ? { ...m, ragSources } : m); }, onChunk: (chunk) => { pending += chunk; schedule(); } });
+      await streamChat({ sessionId: activeSession.id, message: toApiMessage(userMessage).content, mode: activeSession.mode, model: sessionPatch.model || activeSession.model, systemPrompt: activeSession.systemPrompt, messages: [...baseMessages, userMessage].map(toApiMessage), useRag, options: modelOptions, signal: controller.signal, onRagSources: (sources) => { const ragSources = sources.slice(0, 20); patchMessage(activeSession.id, assistantId, (m) => ({ ...m, ragSources })); finalMessages = finalMessages.map((m) => m.id === assistantId ? { ...m, ragSources } : m); }, onChunk: (chunk) => { pending += chunk; schedule(); } });
       flush();
       if (!baseMessages.length && finalMessages.length >= 2) generateChatTitle(finalMessages).then((title) => { if (title && title !== "New Chat") patchSession(activeSession.id, (s) => ({ ...s, title })); });
     } catch (error) {

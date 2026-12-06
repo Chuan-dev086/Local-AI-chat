@@ -8,7 +8,6 @@ import {
   MAX_OUTPUT_TOKENS,
   MAX_SYSTEM_PROMPT_LENGTH,
   NUM_BATCH,
-  NUM_CTX,
   RAG_TEMPERATURE,
   RAG_TOP_K,
 } from "../config/env.js";
@@ -74,6 +73,20 @@ function mapUpstreamStatus(upstreamStatus) {
   return 502;
 }
 
+export const DEFAULT_CHAT_OPTIONS = Object.freeze({ temperature: 0.7, top_p: 0.9, num_ctx: 4096 });
+
+export function normalizeChatOptions(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ...DEFAULT_CHAT_OPTIONS };
+  const temperature = value.temperature;
+  const topP = value.top_p;
+  const numCtx = value.num_ctx;
+  return {
+    temperature: typeof temperature === "number" && Number.isFinite(temperature) && temperature >= 0 && temperature <= 2 ? temperature : DEFAULT_CHAT_OPTIONS.temperature,
+    top_p: typeof topP === "number" && Number.isFinite(topP) && topP > 0 && topP <= 1 ? topP : DEFAULT_CHAT_OPTIONS.top_p,
+    num_ctx: typeof numCtx === "number" && Number.isSafeInteger(numCtx) && numCtx >= 512 && numCtx <= 32768 ? numCtx : DEFAULT_CHAT_OPTIONS.num_ctx,
+  };
+}
+
 export function createChatRouter(qdrant) {
   const router = express.Router();
 
@@ -131,6 +144,7 @@ router.post("/chat", async (req, res) => {
     messages = [],
     model: requestedModel,
     systemPrompt: customSystemPrompt,
+    options: requestedOptions,
     useRag = false, // 是否启用 RAG 检索增强
   } = body;
 
@@ -418,8 +432,8 @@ RAG Strict Rules:
 
   let upstream;
   const ollamaOptions = {
+    ...normalizeChatOptions(requestedOptions),
     num_predict: MAX_OUTPUT_TOKENS,
-    num_ctx: NUM_CTX,
     num_batch: NUM_BATCH,
   };
   if (isRagActive) {

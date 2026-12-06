@@ -272,6 +272,7 @@ export async function streamChat({
   onRagSources,
   signal,
   useRag,
+  options,
 }) {
   if (typeof onChunk !== "function") {
     throw new TypeError("streamChat: onChunk must be a function.");
@@ -293,6 +294,7 @@ export async function streamChat({
         systemPrompt,
         messages: safeMessages,
         useRag,
+        options,
       }),
       signal,
     });
