@@ -236,6 +236,12 @@ router.put("/sessions/:id/messages", async (req, res) => {
 
     // E1: 先写后清
     // 1. 对本次所有消息做 upsert（全部成功后才继续）
+    const normalizeRagSources = (value) => {
+      if (!Array.isArray(value) || value.length > 20) return undefined;
+      const sources = value.filter((item) => item && typeof item.source === "string" && item.source.length <= 256 && typeof item.displayName === "string" && item.displayName.length <= 256 && Number.isInteger(item.chunkCount) && item.chunkCount > 0 && item.chunkCount <= 100000 && (item.maxScore === null || (typeof item.maxScore === "number" && Number.isFinite(item.maxScore) && item.maxScore >= -1 && item.maxScore <= 1))).map((item) => ({ source: item.source, displayName: item.displayName, chunkCount: item.chunkCount, maxScore: item.maxScore }));
+      return sources.length ? sources : undefined;
+    };
+
     if (valid.length > 0) {
       const bulkOps = valid.map((m) => {
         const msgId =
@@ -258,6 +264,7 @@ router.put("/sessions/:id/messages", async (req, res) => {
                   typeof m.imageBase64 === "string" ? m.imageBase64 : undefined,
                 mimeType:
                   typeof m.mimeType === "string" ? m.mimeType : undefined,
+                ragSources: normalizeRagSources(m.ragSources),
                 createdAt:
                   typeof m.createdAt === "string"
                     ? m.createdAt

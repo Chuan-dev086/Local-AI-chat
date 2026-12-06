@@ -269,6 +269,7 @@ export async function streamChat({
   systemPrompt,
   messages,
   onChunk,
+  onRagSources,
   signal,
   useRag,
 }) {
@@ -332,6 +333,10 @@ export async function streamChat({
 
     if (data.error) {
       throw new ChatApiError(String(data.error));
+    }
+
+    if (Array.isArray(data.ragSources) && typeof onRagSources === "function") {
+      onRagSources(data.ragSources);
     }
 
     if (typeof data.content === "string" && data.content) {

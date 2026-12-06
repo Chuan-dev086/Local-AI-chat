@@ -253,6 +253,11 @@ function MessageBubble({
               {isLast && loading && message.content !== "" && (
                 <span className="typing-cursor" />
               )}
+              {Array.isArray(message.ragSources) && message.ragSources.length > 0 && (
+                <div style={{ marginTop: 10, fontSize: 12, color: colors.textMuted, overflowWrap: "anywhere" }}>
+                  📎 Referenced {message.ragSources.reduce((total, source) => total + source.chunkCount, 0)} chunks from: {message.ragSources.map((source) => source.displayName || source.source).join(", ")}
+                </div>
+              )}
             </>
           )}
         </article>

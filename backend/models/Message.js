@@ -11,6 +11,15 @@ const messageSchema = new mongoose.Schema(
     fileContent: { type: String },
     imageBase64: { type: String },
     mimeType: { type: String },
+    ragSources: {
+      type: [{
+        source: { type: String, maxlength: 256 },
+        displayName: { type: String, maxlength: 256 },
+        chunkCount: { type: Number, min: 1, max: 100000 },
+        maxScore: { type: Number, min: -1, max: 1 },
+      }],
+      default: undefined,
+    },
     createdAt: { type: String },
   },
   {
