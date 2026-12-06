@@ -4,25 +4,38 @@ import Sidebar from "./components/Sidebar";
 import ChatWorkspace from "./components/ChatWorkspace";
 import SystemPromptDialog from "./components/SystemPromptDialog";
 import PromptManagerDialog from "./components/PromptManagerDialog";
+import KnowledgeBaseDialog from "./components/KnowledgeBaseDialog";
 import { getThemeStyles } from "./theme/theme";
-import { requestJson, uploadDocument } from "./api/chatApi";
+import { requestJson } from "./api/chatApi";
 import { useCustomPrompts } from "./hooks/useCustomPrompts";
 import { useSessions } from "./hooks/useSessions";
 import { useAppSettings } from "./hooks/useAppSettings";
 import { useChatStream } from "./hooks/useChatStream";
+import { useRagDocuments } from "./hooks/useRagDocuments";
 
 function App() {
-  const [notice, setNotice] = useState(null); const [systemPromptOpen, setSystemPromptOpen] = useState(false); const [promptManagerOpen, setPromptManagerOpen] = useState(false); const [isRenaming, setIsRenaming] = useState(false); const searchInputRef = useRef(null);
-  const prompts = useCustomPrompts(); const sessions = useSessions({ setNotice }); const settings = useAppSettings({ activeSession: sessions.activeSession, patchSession: sessions.patchSession, setNotice }); const chat = useChatStream({ activeSession: sessions.activeSession, models: settings.models, patchSession: sessions.patchSession, patchMessage: sessions.patchMessage, setNotice });
-  const themeStyles = getThemeStyles(settings.theme); const muiTheme = useMemo(() => createTheme({ palette: { mode: settings.theme, primary: { main: "#4f46e5" } } }), [settings.theme]);
+  const [notice, setNotice] = useState(null);
+  const [systemPromptOpen, setSystemPromptOpen] = useState(false);
+  const [promptManagerOpen, setPromptManagerOpen] = useState(false);
+  const [knowledgeBaseOpen, setKnowledgeBaseOpen] = useState(false);
+  const [isRenaming, setIsRenaming] = useState(false);
+  const searchInputRef = useRef(null);
+  const prompts = useCustomPrompts();
+  const sessions = useSessions({ setNotice });
+  const settings = useAppSettings({ activeSession: sessions.activeSession, patchSession: sessions.patchSession, setNotice });
+  const chat = useChatStream({ activeSession: sessions.activeSession, models: settings.models, patchSession: sessions.patchSession, patchMessage: sessions.patchMessage, setNotice });
+  const ragDocuments = useRagDocuments({ setNotice });
+  const themeStyles = getThemeStyles(settings.theme);
+  const muiTheme = useMemo(() => createTheme({ palette: { mode: settings.theme, primary: { main: "#4f46e5" } } }), [settings.theme]);
   const updatePrompt = (text) => { sessions.patchSession(sessions.activeSession.id, (s) => ({ ...s, systemPrompt: text, updatedAt: new Date().toISOString() })); requestJson(`/sessions/${sessions.activeSession.id}`, { method: "PATCH", body: JSON.stringify({ systemPrompt: text }) }).catch(console.error); };
-  const upload = async (file) => { try { setNotice({ severity: "info", message: `正在解析并入库 ${file.name}，请稍候...` }); await uploadDocument(file); setNotice({ severity: "success", message: `文档 ${file.name} 已成功加入知识库！` }); } catch (error) { setNotice({ severity: "error", message: error.message || "上传失败" }); throw error; } };
+  const upload = async (file) => { try { setNotice({ severity: "info", message: `Processing ${file.name}...` }); await ragDocuments.upload(file); } catch (error) { setNotice({ severity: "error", message: error.message || "Upload failed" }); throw error; } };
   if (!sessions.chatStorageReady) return <main style={themeStyles.page}>Loading chats from MongoDB…</main>;
   return <ThemeProvider theme={muiTheme}><main style={themeStyles.page}><section style={themeStyles.container}>
-    <Sidebar sessions={sessions.sessions} activeSessionId={sessions.activeSessionId} loading={chat.loading} theme={settings.theme} collapsed={settings.sidebarCollapsed} onNewChat={() => sessions.createSession().catch((e) => setNotice({ severity: "error", message: e.message }))} onSelectSession={sessions.selectSession} onDeleteSession={(e, id) => sessions.deleteSession(id).catch((x) => setNotice({ severity: "error", message: x.message }))} onRenameSession={(id, title) => sessions.renameSession(id, title).catch((e) => setNotice({ severity: "error", message: e.message }))} onTogglePin={(id, pin) => sessions.togglePin(id, pin).catch((e) => setNotice({ severity: "error", message: e.message }))} onClearAllChats={() => sessions.clearAll().catch((e) => setNotice({ severity: "error", message: e.message }))} searchInputRef={searchInputRef} onUploadDocument={upload} />
+    <Sidebar sessions={sessions.sessions} activeSessionId={sessions.activeSessionId} loading={chat.loading} theme={settings.theme} collapsed={settings.sidebarCollapsed} onNewChat={() => sessions.createSession().catch((e) => setNotice({ severity: "error", message: e.message }))} onSelectSession={sessions.selectSession} onDeleteSession={(e, id) => sessions.deleteSession(id).catch((x) => setNotice({ severity: "error", message: x.message }))} onRenameSession={(id, title) => sessions.renameSession(id, title).catch((e) => setNotice({ severity: "error", message: e.message }))} onTogglePin={(id, pin) => sessions.togglePin(id, pin).catch((e) => setNotice({ severity: "error", message: e.message }))} onClearAllChats={() => sessions.clearAll().catch((e) => setNotice({ severity: "error", message: e.message }))} searchInputRef={searchInputRef} onUploadDocument={upload} onOpenKnowledgeBase={() => { setKnowledgeBaseOpen(true); ragDocuments.loadDocuments(); }} />
     <ChatWorkspace activeSession={sessions.activeSession} loading={chat.loading} theme={settings.theme} themeStyles={themeStyles} models={settings.models} customPrompts={prompts.prompts} notice={notice} setNotice={setNotice} toggleSidebar={settings.toggleSidebar} onToggleTheme={settings.toggleTheme} onRenameSession={(id, title) => sessions.renameSession(id, title)} isRenaming={isRenaming} setIsRenaming={setIsRenaming} input={chat.input} setInput={chat.setInput} attachedFile={chat.attachedFile} setAttachedFile={chat.setAttachedFile} onSendMessage={chat.sendMessage} onStop={chat.stop} onModelChange={settings.handleModelChange} onModeChange={settings.handleModeChange} onOpenSystemPrompt={() => setSystemPromptOpen(true)} onClearChat={() => sessions.clearChat(sessions.activeSession.id)} onSelectPromptTemplate={updatePrompt} onOpenPromptManager={() => setPromptManagerOpen(true)} useRag={chat.useRag} onToggleRag={() => chat.setUseRag((v) => !v)} onEditMessage={chat.editMessage} onRegenerate={chat.regenerate} />
     <SystemPromptDialog open={systemPromptOpen} initialValue={sessions.activeSession?.systemPrompt || ""} mode={sessions.activeSession?.mode || "chat"} theme={settings.theme} onClose={() => setSystemPromptOpen(false)} onSave={updatePrompt} onSaveAsTemplate={prompts.addPrompt} />
     <PromptManagerDialog open={promptManagerOpen} theme={settings.theme} customPrompts={prompts.prompts} onAdd={prompts.addPrompt} onUpdate={prompts.updatePrompt} onDelete={prompts.deletePrompt} onClose={() => setPromptManagerOpen(false)} />
+    <KnowledgeBaseDialog open={knowledgeBaseOpen} onClose={() => setKnowledgeBaseOpen(false)} documents={ragDocuments.documents} loading={ragDocuments.isLoadingDocuments || ragDocuments.isUploading} deletingSource={ragDocuments.isDeletingSource} onDelete={(source) => ragDocuments.removeDocument(source).catch((e) => setNotice({ severity: "error", message: e.message }))} onUpload={upload} />
   </section></main></ThemeProvider>;
 }
 export default App;

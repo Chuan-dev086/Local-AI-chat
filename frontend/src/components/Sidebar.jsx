@@ -64,6 +64,7 @@ function Sidebar({
   onClearAllChats,
   searchInputRef,
   onUploadDocument,
+  onOpenKnowledgeBase,
 }) {
   const styles = getSidebarStyles(theme, collapsed);
   const { colors, isDark } = getThemeStyles(theme); // 确保拿到 isDark 用于高亮颜色
@@ -178,6 +179,10 @@ function Sidebar({
             }}
           >
             {isUploading ? "解析中..." : "Upload PDF"}
+          </Button>
+
+          <Button type="button" onClick={onOpenKnowledgeBase} disabled={loading} fullWidth sx={{ mt: 1, color: colors.text, textTransform: "none" }}>
+            Manage Knowledge Base
           </Button>
 
           <Box sx={{ mt: 2 }}>

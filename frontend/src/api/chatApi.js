@@ -193,6 +193,17 @@ export async function uploadDocument(file) {
   return response.json();
 }
 
+export async function fetchRagDocuments() {
+  return requestJson("/rag/documents");
+}
+
+export async function deleteRagDocument(source) {
+  return requestJson("/rag/documents", {
+    method: "DELETE",
+    body: JSON.stringify({ source }),
+  });
+}
+
 // ========================================
 // Context Window & Token Truncation Helper
 // ========================================

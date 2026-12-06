@@ -10,10 +10,21 @@ import { v4 as uuidv4 } from "uuid";
 const OLLAMA_URL = process.env.OLLAMA_URL || "http://localhost:11434";
 const EMBEDDING_MODEL = "nomic-embed-text";
 const QDRANT_URL = "http://localhost:6333";
-const COLLECTION_NAME = "my_knowledge_base";
+export const COLLECTION_NAME = "my_knowledge_base";
 const MAX_PDF_CHARS = Number(process.env.MAX_PDF_CHARS) || 2000000;
 
-const qdrant = new QdrantClient({ url: QDRANT_URL });
+export const qdrant = new QdrantClient({ url: QDRANT_URL });
+
+export function normalizeOriginalName(name) {
+  if (!name) return "";
+  const decoded = Buffer.from(name, "latin1").toString("utf8");
+  return /[ÃÂ�]/.test(decoded) ? decoded : name;
+}
+
+export function getDocumentDisplayName(source) {
+  if (source?.startsWith("uploads/")) return path.basename(source);
+  return source;
+}
 
 /**
  * 1. 从 PDF 文件提取文本

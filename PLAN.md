@@ -57,6 +57,12 @@
 | [x]  | Session Pinning & Tagging                            | —      | —    | 会话置顶已完成（`Session.isPinned` 字段、`PATCH /api/sessions/:id/pin` 接口、侧栏图钉按钮与优先排序）；标签管理（Tagging）待实现 |
 | [ ]  | PWA Support                                          | —      | —    | 可安装为 PWA，支持离线访问与原生窗口体验              |
 
+## Phase 状态
+
+- [x] Phase 1：安全加固与前后端模块化重构
+- [ ] Phase 2：Knowledge Base Management UI（本轮开始实现文档列表查看与删除）
+- 约束：不引入大型依赖，不改变现有流式聊天协议，不削弱上传校验、超时、中止与 RAG 502 错误处理。
+
 ## 🛠️ System, Architecture & Engineering
 
 | 状态 | 功能                                              | 优先级 | 难度 | 价值 / 说明                                                                                        |
