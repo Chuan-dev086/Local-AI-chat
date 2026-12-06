@@ -155,7 +155,7 @@ function Sidebar({
           {/* 👈 新增：上传知识库按钮和隐藏的 input */}
           <input
             type="file"
-            accept=".pdf"
+            accept=".pdf,.md,.markdown,.txt,.csv"
             style={{ display: "none" }}
             ref={docInputRef}
             onChange={handleFileChange}
@@ -178,7 +178,7 @@ function Sidebar({
               },
             }}
           >
-            {isUploading ? "解析中..." : "Upload PDF"}
+            {isUploading ? "解析中..." : "Upload PDF / Markdown / TXT / CSV"}
           </Button>
 
           <Button type="button" onClick={onOpenKnowledgeBase} disabled={loading} fullWidth sx={{ mt: 1, color: colors.text, textTransform: "none" }}>

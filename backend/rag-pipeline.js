@@ -44,6 +44,14 @@ async function extractTextFromPDF(filePath) {
   }
 }
 
+async function extractTextFromDocument(filePath, originalName) {
+  if (path.extname(originalName || filePath).toLowerCase() === ".pdf") {
+    return extractTextFromPDF(filePath);
+  }
+  const text = await fs.readFile(filePath, "utf8");
+  return text.replace(/^\uFEFF/, "");
+}
+
 /**
  * 1.5 清洗 PDF 提取的文本
  * - 删除独占一行的页码标记（如 "-- 2 of 3 --"、"— 1 of 10 —"、"- 2 of 3 -"）
@@ -195,12 +203,13 @@ async function ensureCollectionExists() {
  * @param {string} filePath - 本地暂存文件路径
  * @param {string} [originalName] - 原始文件名，用于 Qdrant payload.source 及防重复替换
  */
-export async function processPDFToQdrant(filePath, originalName) {
+export async function processDocumentToQdrant(filePath, originalName) {
   const docSource = originalName || path.basename(filePath);
   console.log(`🚀 开始 RAG 数据管道处理: "${docSource}"`);
 
-  const rawText = await extractTextFromPDF(filePath);
-  const cleanedText = cleanPDFText(rawText);
+  const extension = path.extname(docSource).toLowerCase();
+  const rawText = await extractTextFromDocument(filePath, docSource);
+  const cleanedText = extension === ".pdf" ? cleanPDFText(rawText) : rawText.trim();
 
   if (!cleanedText.trim()) {
     const error = new Error("PDF 解析后纯文本内容为空，无法生成知识库切片。");
@@ -264,6 +273,8 @@ export async function processPDFToQdrant(filePath, originalName) {
 
   console.log(`🎉 RAG 数据管道处理完成，文档 "${docSource}" 成功入库 ${points.length} 个切片！`);
 }
+
+export const processPDFToQdrant = processDocumentToQdrant;
 
 /**
  * 6. 自测函数：对硬换行、页码标记与切块做独立验证

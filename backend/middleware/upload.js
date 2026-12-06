@@ -1,17 +1,16 @@
 import multer from "multer";
 import { MAX_UPLOAD_MB } from "../config/env.js";
 
+const allowedExtensions = new Set([".pdf", ".md", ".markdown", ".txt", ".csv"]);
+const allowedMimeTypes = new Set(["application/pdf", "text/markdown", "text/plain", "text/csv", "application/csv", "application/vnd.ms-excel", "", "application/octet-stream"]);
+
 export const upload = multer({
   dest: "uploads/",
-  limits: {
-    fileSize: MAX_UPLOAD_MB * 1024 * 1024,
-    files: 1,
-  },
+  limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024, files: 1 },
   fileFilter: (req, file, cb) => {
-    const hasPdfExt = /\.pdf$/i.test(file.originalname || "");
-    const isPdfMime = file.mimetype === "application/pdf";
-    if (!hasPdfExt || !isPdfMime) {
-      const err = new Error("仅允许上传 PDF 格式文件 (.pdf)。");
+    const extension = (file.originalname || "").toLowerCase().match(/\.[^.]+$/)?.[0];
+    if (!allowedExtensions.has(extension) || !allowedMimeTypes.has(file.mimetype)) {
+      const err = new Error("Only PDF, Markdown, TXT, and CSV files are allowed.");
       err.code = "INVALID_FILE_TYPE";
       return cb(err, false);
     }
