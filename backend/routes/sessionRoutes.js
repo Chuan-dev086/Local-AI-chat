@@ -9,8 +9,12 @@ import { Session } from "../models/Session.js";
 import { Message } from "../models/Message.js";
 import { getImageByteLength } from "../utils/images.js";
 import { c } from "../utils/terminal.js";
+import { Document } from "../models/Document.js";
+import { COLLECTION_NAME, qdrant } from "../rag-pipeline.js";
 
 const router = express.Router();
+export const MAX_SYSTEM_INSTRUCTION_LENGTH = 4000;
+export function normalizeSystemInstruction(value) { return typeof value === "string" ? value.trim().slice(0, MAX_SYSTEM_INSTRUCTION_LENGTH) : ""; }
 
 export function normalizeRagSources(value) {
   if (!Array.isArray(value) || value.length > 20) return undefined;
@@ -89,6 +93,8 @@ router.delete("/sessions/:id", async (req, res) => {
 
     // 2. Cascade delete all messages belonging to this session
     await Message.deleteMany({ sessionId: id });
+    await Document.deleteMany({ sessionId: id });
+    await qdrant.delete(COLLECTION_NAME, { filter: { must: [{ key: "sessionId", match: { value: id } }] }, wait: true }).catch((error) => console.warn("[Sessions] Qdrant cleanup failed:", error.message));
 
     console.log(
       `  ${c.yellow}🗑️ [DB] Session ${id.slice(0, 8)} and its messages deleted.${c.reset}`,
@@ -110,7 +116,7 @@ router.patch("/sessions/:id", async (req, res) => {
       return res.status(400).json({ error: "Invalid session id." });
     }
 
-    const { title, model, mode } = req.body;
+    const { title, model, mode, systemInstruction } = req.body;
 
     // E3: 字段格式校验
     if (title !== undefined) {
@@ -127,6 +133,7 @@ router.patch("/sessions/:id", async (req, res) => {
     if (mode !== undefined && mode !== "chat" && mode !== "code") {
       return res.status(400).json({ error: "mode must be 'chat' or 'code'." });
     }
+    if (systemInstruction !== undefined && typeof systemInstruction !== "string") return res.status(400).json({ error: "systemInstruction must be a string." });
 
     const updateFields = { updatedAt: new Date() };
     if (title && typeof title === "string" && title.trim()) {
@@ -138,6 +145,7 @@ router.patch("/sessions/:id", async (req, res) => {
     if (mode && (mode === "chat" || mode === "code")) {
       updateFields.mode = mode;
     }
+    if (systemInstruction !== undefined) updateFields.systemInstruction = normalizeSystemInstruction(systemInstruction);
 
     const updatedSession = await Session.findOneAndUpdate(
       { id },
@@ -305,7 +313,7 @@ router.put("/sessions/:id/messages", async (req, res) => {
 
 router.post("/sessions", async (req, res) => {
   try {
-    const { id, title, mode, model, systemPrompt } = req.body;
+    const { id, title, mode, model, systemPrompt, systemInstruction } = req.body;
     if (!id || typeof id !== "string" || id.length > 128) {
       return res
         .status(400)
@@ -324,12 +332,14 @@ router.post("/sessions", async (req, res) => {
     if (systemPrompt !== undefined && typeof systemPrompt !== "string") {
       return res.status(400).json({ error: "systemPrompt must be a string." });
     }
+    if (systemInstruction !== undefined && typeof systemInstruction !== "string") return res.status(400).json({ error: "systemInstruction must be a string." });
     const newSession = new Session({
       id,
       title: title || "New Chat",
       mode: mode === "code" ? "code" : "chat",
       model,
       systemPrompt: systemPrompt || "",
+      systemInstruction: normalizeSystemInstruction(systemInstruction),
     });
     await newSession.save();
     res.status(201).json(newSession);

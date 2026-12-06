@@ -203,7 +203,7 @@ async function ensureCollectionExists() {
  * @param {string} filePath - 本地暂存文件路径
  * @param {string} [originalName] - 原始文件名，用于 Qdrant payload.source 及防重复替换
  */
-export async function processDocumentToQdrant(filePath, originalName) {
+export async function processDocumentToQdrant(filePath, originalName, sessionId) {
   const docSource = originalName || path.basename(filePath);
   console.log(`🚀 开始 RAG 数据管道处理: "${docSource}"`);
 
@@ -240,6 +240,7 @@ export async function processDocumentToQdrant(filePath, originalName) {
         text: chunk,
         source: docSource,
         chunkIndex: i,
+        ...(sessionId ? { sessionId } : {}),
       },
     });
 
@@ -260,6 +261,7 @@ export async function processDocumentToQdrant(filePath, originalName) {
               value: docSource,
             },
           },
+          ...(sessionId ? [{ key: "sessionId", match: { value: sessionId } }] : []),
         ],
       },
       wait: true,

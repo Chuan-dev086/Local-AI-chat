@@ -1,7 +1,7 @@
 // src/components/ChatHeader.jsx
 
 import { useState, useEffect, useRef } from "react";
-import { IconButton, Box, TextField } from "@mui/material";
+import { IconButton, Box, TextField, Button } from "@mui/material";
 import { DarkMode, LightMode, Menu as MenuIcon } from "@mui/icons-material";
 import { getChatHeaderStyles, getThemeStyles } from "../theme/theme";
 
@@ -61,6 +61,7 @@ function ChatHeader({
   onToggleTheme,
   isRenaming,
   setIsRenaming,
+  onOpenProjectInstructions,
 }) {
   const { isDark } = getThemeStyles(theme);
   const styles = getChatHeaderStyles(theme);
@@ -122,6 +123,7 @@ function ChatHeader({
 
       {/* 右侧：仅保留主题切换 */}
       <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <Button size="small" onClick={onOpenProjectInstructions} disabled={loading} sx={{ textTransform: "none", color: isDark ? "#cbd5e1" : "text.secondary" }}>Project Instructions</Button>
         <IconButton
           onClick={onToggleTheme}
           disabled={loading}

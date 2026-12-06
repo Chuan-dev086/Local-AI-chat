@@ -19,6 +19,7 @@ import {
 } from "../services/ollamaService.js";
 import { getImageByteLength } from "../utils/images.js";
 import { getDocumentDisplayName } from "../rag-pipeline.js";
+import { Session } from "../models/Session.js";
 import { c, clearLine, timeStamp } from "../utils/terminal.js";
 
 const SYSTEM_PROMPTS = {
@@ -152,7 +153,7 @@ router.post("/chat", async (req, res) => {
   // Validation
   // ========================================
 
-  if (!sessionId || typeof sessionId !== "string") {
+  if (!sessionId || typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) {
     return res.status(400).json({ error: "sessionId is required." });
   }
 
@@ -225,6 +226,9 @@ router.post("/chat", async (req, res) => {
       : "";
 
   let systemMessageContent = customPrompt || SYSTEM_PROMPTS[normalizedMode];
+  const projectSession = typeof sessionId === "string" ? await Session.findOne({ id: sessionId }).lean().catch(() => null) : null;
+  const projectInstruction = typeof projectSession?.systemInstruction === "string" ? projectSession.systemInstruction.trim().slice(0, 4000) : "";
+  if (projectInstruction) systemMessageContent = `${projectInstruction}\n\n${systemMessageContent}`;
   let isRagActive = false;
   let ragSources = [];
   const abortController = new AbortController();
@@ -248,6 +252,7 @@ router.post("/chat", async (req, res) => {
         query: embedRes.data.embedding,
         limit: RAG_TOP_K,
         with_payload: true,
+        filter: { must: [{ key: "sessionId", match: { value: sessionId } }] },
       });
 
       // 3. 提取文本并打印一行摘要日志

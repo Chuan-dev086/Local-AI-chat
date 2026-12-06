@@ -11,6 +11,7 @@ import {
   qdrant,
 } from "../rag-pipeline.js";
 import { c } from "../utils/terminal.js";
+import { Document } from "../models/Document.js";
 
 const router = express.Router();
 let ragQdrant = qdrant;
@@ -49,6 +50,8 @@ router.post(
 
     const filePath = req.file.path;
     const originalName = normalizeOriginalName(req.file.originalname);
+    const sessionId = typeof req.body?.sessionId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(req.body.sessionId) ? req.body.sessionId : "";
+    if (!sessionId) { await fs.unlink(filePath).catch(() => {}); return res.status(400).json({ error: "Valid sessionId is required." }); }
 
     console.log(`\n📥 [RAG] Received file: ${originalName}`);
 
@@ -66,7 +69,9 @@ router.post(
       }
 
       // 2. 调用处理函数，解析并存入 Qdrant
-      await processDocumentToQdrant(filePath, originalName);
+      await processDocumentToQdrant(filePath, originalName, sessionId);
+      const points = await ragQdrant.count(COLLECTION_NAME, { exact: true, filter: { must: [{ key: "source", match: { value: originalName } }, { key: "sessionId", match: { value: sessionId } }] } }).catch(() => ({ count: 0 }));
+      await Document.findOneAndUpdate({ source: originalName, sessionId }, { source: originalName, displayName: getDocumentDisplayName(originalName), sessionId, chunkCount: points.count || 1 }, { upsert: true, new: true });
 
       // 处理完成后，删除本地暂存的临时文件
       await fs.unlink(filePath).catch(() => {});
@@ -98,7 +103,9 @@ router.post(
   },
 );
 
-router.get("/rag/documents", async (_req, res) => {
+router.get("/rag/documents", async (req, res) => {
+  const sessionId = typeof req.query.sessionId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(req.query.sessionId) ? req.query.sessionId : "";
+  if (!sessionId) return res.status(400).json({ error: "Valid sessionId is required." });
   try {
     const collections = await ragQdrant.getCollections();
     if (!collections.collections.some((item) => item.name === COLLECTION_NAME)) {
@@ -111,8 +118,9 @@ router.get("/rag/documents", async (_req, res) => {
       const page = await ragQdrant.scroll(COLLECTION_NAME, {
         limit: 256,
         offset,
-        with_payload: ["source"],
+        with_payload: ["source", "sessionId"],
         with_vector: false,
+        filter: { must: [{ key: "sessionId", match: { value: sessionId } }] },
       });
       for (const point of page.points || []) {
         const source = point.payload?.source;
@@ -137,12 +145,14 @@ router.get("/rag/documents", async (_req, res) => {
 
 router.delete("/rag/documents", async (req, res) => {
   const source = typeof req.body?.source === "string" ? req.body.source.trim() : "";
-  if (!source) return res.status(400).json({ error: "Document source is required." });
+  const sessionId = typeof req.body?.sessionId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(req.body.sessionId) ? req.body.sessionId : "";
+  if (!source || !sessionId) return res.status(400).json({ error: "Document source and sessionId are required." });
   try {
     await ragQdrant.delete(COLLECTION_NAME, {
-      filter: { must: [{ key: "source", match: { value: source } }] },
+      filter: { must: [{ key: "source", match: { value: source } }, { key: "sessionId", match: { value: sessionId } }] },
       wait: true,
     });
+    await Document.deleteOne({ source, sessionId });
     return res.json({ success: true, message: "Document deleted." });
   } catch (error) {
     console.error("[RAG] Failed to delete document:", error.message);
