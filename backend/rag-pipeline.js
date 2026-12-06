@@ -241,7 +241,7 @@ export async function processDocumentToQdrant(filePath, originalName, projectSes
         source: docSource,
         ...(projectSessionId ? { projectSessionId } : {}),
         chunkIndex: i,
-        ...(sessionId ? { sessionId } : {}),
+        ...(projectSessionId ? { sessionId: projectSessionId } : {}),
       },
     });
 

@@ -12,6 +12,7 @@ import {
 } from "../rag-pipeline.js";
 import { c } from "../utils/terminal.js";
 import { Session } from "../models/Session.js";
+import { Document } from "../models/Document.js";
 
 const router = express.Router();
 let ragQdrant = qdrant;
@@ -107,6 +108,8 @@ router.post(
 );
 
 router.get("/rag/documents", async (req, res) => {
+  const sessionId = typeof req.query.sessionId === "string" ? req.query.sessionId : "";
+  if (!sessionId) return res.json({ documents: [] });
   try {
     const collections = await ragQdrant.getCollections();
     if (!collections.collections.some((item) => item.name === COLLECTION_NAME)) {
@@ -119,14 +122,14 @@ router.get("/rag/documents", async (req, res) => {
       const page = await ragQdrant.scroll(COLLECTION_NAME, {
         limit: 256,
         offset,
-        with_payload: ["source", "projectSessionId"],
+        with_payload: ["source", "projectSessionId", "sessionId"],
         with_vector: false,
         filter: { must: [{ key: "sessionId", match: { value: sessionId } }] },
       });
       for (const point of page.points || []) {
         const source = point.payload?.source;
         if (!source) continue;
-        if (req.query.sessionId ? point.payload?.projectSessionId !== req.query.sessionId : point.payload?.projectSessionId) continue;
+        if (point.payload?.sessionId !== sessionId) continue;
         grouped.set(source, (grouped.get(source) || 0) + 1);
       }
       offset = page.next_page_offset;
@@ -154,7 +157,7 @@ router.delete("/rag/documents", async (req, res) => {
       filter: { must: [{ key: "source", match: { value: source } }, ...(projectSessionId ? [{ key: "projectSessionId", match: { value: projectSessionId } }] : [{ is_empty: { key: "projectSessionId" } }])] },
       wait: true,
     });
-    await Document.deleteOne({ source, sessionId });
+    await Document.deleteOne({ source, sessionId: projectSessionId });
     return res.json({ success: true, message: "Document deleted." });
   } catch (error) {
     console.error("[RAG] Failed to delete document:", error.message);

@@ -345,7 +345,7 @@ router.put("/sessions/:id/messages", async (req, res) => {
 
 router.post("/sessions", async (req, res) => {
   try {
-    const { id, title, mode, model, systemPrompt, type } = req.body;
+    const { id, title, mode, model, systemPrompt, systemInstruction, type } = req.body;
     if (!id || typeof id !== "string" || id.length > 128) {
       return res
         .status(400)

@@ -5,7 +5,7 @@ import http from "node:http";
 import axios from "axios";
 import ragRouter, { setRagQdrantClientForTests } from "../routes/ragRoutes.js";
 import createChatRouter, { getRagScopeFilter } from "../routes/chatRoutes.js";
-import { normalizeRagSources } from "../routes/sessionRoutes.js";
+import { normalizeRagSources, normalizeSystemInstruction } from "../routes/sessionRoutes.js";
 import sessionRouter from "../routes/sessionRoutes.js";
 import { Session, normalizeSessionType } from "../models/Session.js";
 
@@ -38,7 +38,7 @@ test("returns 502 when embedding fails with RAG enabled", async () => {
 test("lists Qdrant documents grouped by source", async () => {
   setRagQdrantClientForTests({
     getCollections: async () => ({ collections: [{ name: "my_knowledge_base" }] }),
-    scroll: async () => ({ points: [{ payload: { source: "a.md" } }, { payload: { source: "a.md" } }, { payload: { source: "b.csv" } }, { payload: { source: "p.md", projectSessionId: "p1" } }] }),
+    scroll: async () => ({ points: [{ payload: { source: "a.md", sessionId: "session_test" } }, { payload: { source: "a.md", sessionId: "session_test" } }, { payload: { source: "b.csv", sessionId: "session_test" } }, { payload: { source: "p.md", sessionId: "p1", projectSessionId: "p1" } }] }),
   });
   const response = await fetch(`${base}/api/rag/documents?sessionId=session_test`);
   assert.equal(response.status, 200);

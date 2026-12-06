@@ -16,7 +16,6 @@ import { useRagDocuments } from "./hooks/useRagDocuments";
 function App() {
   const [notice, setNotice] = useState(null);
   const [systemPromptOpen, setSystemPromptOpen] = useState(false);
-  const [projectInstructionsOpen, setProjectInstructionsOpen] = useState(false);
   const [promptManagerOpen, setPromptManagerOpen] = useState(false);
   const [knowledgeBaseOpen, setKnowledgeBaseOpen] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
@@ -32,7 +31,6 @@ function App() {
   const themeStyles = getThemeStyles(settings.theme);
   const muiTheme = useMemo(() => createTheme({ palette: { mode: settings.theme, primary: { main: "#4f46e5" } } }), [settings.theme]);
   const updatePrompt = (text) => { sessions.patchSession(sessions.activeSession.id, (s) => ({ ...s, systemPrompt: text, updatedAt: new Date().toISOString() })); requestJson(`/sessions/${sessions.activeSession.id}`, { method: "PATCH", body: JSON.stringify({ systemPrompt: text }) }).catch(console.error); };
-  const updateProjectInstructions = (text) => { sessions.patchSession(sessions.activeSession.id, (s) => ({ ...s, systemInstruction: text, updatedAt: new Date().toISOString() })); requestJson(`/sessions/${sessions.activeSession.id}`, { method: "PATCH", body: JSON.stringify({ systemInstruction: text }) }).catch(console.error); };
   const upload = async (file) => { try { setNotice({ severity: "info", message: `Processing ${file.name}...` }); await ragDocuments.upload(file); } catch (error) { setNotice({ severity: "error", message: error.message || "Upload failed" }); throw error; } };
   const explainCode = (code, language) => chat.sendMessage(`Please explain the following ${language || "code"} step by step:\n\n\`\`\`${language || ""}\n${code}\n\`\`\``);
   if (!sessions.chatStorageReady) return <main style={themeStyles.page}>Loading chats from MongoDB…</main>;
