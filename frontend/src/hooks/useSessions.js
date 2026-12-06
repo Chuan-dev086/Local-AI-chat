@@ -14,10 +14,11 @@ const sortSessions = (items) =>
       Boolean(b.isPinned) - Boolean(a.isPinned) ||
       new Date(b.updatedAt) - new Date(a.updatedAt),
   );
-const createNewSession = (mode = "chat") => ({
+const createNewSession = (mode = "chat", type = "chat") => ({
   id: id("session"),
-  title: "New Project",
+  title: type === "project" ? "New Project" : "New Chat",
   mode,
+  type,
   model: DEFAULT_MODELS[mode] || DEFAULT_MODELS.chat,
     systemPrompt: "",
     systemInstruction: "",
@@ -44,6 +45,7 @@ const normalizeSession = (raw) => {
     id: raw.id || id("session"),
     title: raw.title?.trim() || "New Chat",
     mode,
+    type: raw.type === "project" ? "project" : "chat",
     model: raw.model || DEFAULT_MODELS[mode],
     systemPrompt: typeof raw.systemPrompt === "string" ? raw.systemPrompt : "",
     systemInstruction: typeof raw.systemInstruction === "string" ? raw.systemInstruction : "",
@@ -119,8 +121,8 @@ export function useSessions({ setNotice } = {}) {
     };
   }, [setNotice]);
 
-  const createSession = useCallback(async () => {
-    const session = createNewSession(activeSession?.mode || "chat");
+  const createSession = useCallback(async (type = "chat") => {
+    const session = createNewSession("chat", type === "project" ? "project" : "chat");
     await requestJson("/sessions", {
       method: "POST",
       body: JSON.stringify(session),
@@ -128,7 +130,7 @@ export function useSessions({ setNotice } = {}) {
     setSessions((prev) => sortSessions([session, ...prev]));
     setActiveSessionId(session.id);
     return session;
-  }, [activeSession?.mode]);
+  }, []);
   const selectSession = useCallback(
     (sessionId) => setActiveSessionId(sessionId),
     [],

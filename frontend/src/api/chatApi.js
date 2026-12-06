@@ -173,7 +173,7 @@ export async function fetchModels({ signal } = {}) {
 export async function uploadDocument(file, sessionId) {
   const formData = new FormData();
   formData.append("file", file);
-  formData.append("sessionId", sessionId);
+  if (sessionId) formData.append("sessionId", sessionId);
 
   let response;
   try {
@@ -195,13 +195,13 @@ export async function uploadDocument(file, sessionId) {
 }
 
 export async function fetchRagDocuments(sessionId) {
-  return requestJson(`/rag/documents?sessionId=${encodeURIComponent(sessionId)}`);
+  return requestJson(`/rag/documents${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`);
 }
 
 export async function deleteRagDocument(source, sessionId) {
   return requestJson("/rag/documents", {
     method: "DELETE",
-    body: JSON.stringify({ source, sessionId }),
+    body: JSON.stringify({ source, ...(sessionId ? { sessionId } : {}) }),
   });
 }
 

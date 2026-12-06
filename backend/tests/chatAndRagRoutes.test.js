@@ -4,12 +4,15 @@ import express from "express";
 import http from "node:http";
 import axios from "axios";
 import ragRouter, { setRagQdrantClientForTests } from "../routes/ragRoutes.js";
-import createChatRouter from "../routes/chatRoutes.js";
+import createChatRouter, { getRagScopeFilter } from "../routes/chatRoutes.js";
 import { normalizeRagSources, normalizeSystemInstruction } from "../routes/sessionRoutes.js";
+import sessionRouter from "../routes/sessionRoutes.js";
+import { Session, normalizeSessionType } from "../models/Session.js";
 
 const app = express();
 app.use(express.json());
 app.use("/api", ragRouter);
+app.use("/api", sessionRouter);
 const server = http.createServer(app);
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -20,7 +23,7 @@ test("returns 502 when embedding fails with RAG enabled", async () => {
   axios.defaults.adapter = async () => { throw new Error("ollama unavailable"); };
   const chatApp = express();
   chatApp.use(express.json());
-  chatApp.use("/api", createChatRouter({ query: async () => ({ points: [] }) }));
+  chatApp.use("/api", createChatRouter({ query: async () => ({ points: [] }) }, { findSession: async () => null }));
   const chatServer = http.createServer(chatApp);
   await new Promise((resolve) => chatServer.listen(0, "127.0.0.1", resolve));
   try {
@@ -35,11 +38,44 @@ test("returns 502 when embedding fails with RAG enabled", async () => {
 test("lists Qdrant documents grouped by source", async () => {
   setRagQdrantClientForTests({
     getCollections: async () => ({ collections: [{ name: "my_knowledge_base" }] }),
-    scroll: async () => ({ points: [{ payload: { source: "a.md" } }, { payload: { source: "a.md" } }, { payload: { source: "b.csv" } }] }),
+    scroll: async () => ({ points: [{ payload: { source: "a.md", sessionId: "session_test" } }, { payload: { source: "a.md", sessionId: "session_test" } }, { payload: { source: "b.csv", sessionId: "session_test" } }, { payload: { source: "p.md", sessionId: "p1", projectSessionId: "p1" } }] }),
   });
   const response = await fetch(`${base}/api/rag/documents?sessionId=session_test`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { documents: [{ source: "a.md", displayName: "a.md", chunkCount: 2 }, { source: "b.csv", displayName: "b.csv", chunkCount: 1 }] });
+  const projectResponse = await fetch(`${base}/api/rag/documents?sessionId=p1`);
+  assert.deepEqual(await projectResponse.json(), { documents: [{ source: "p.md", displayName: "p.md", chunkCount: 1 }] });
+});
+
+test("session type defaults to chat and normalizes only project as project", async () => {
+  const legacy = new Session({ id: "legacy", model: "llama" });
+  const project = new Session({ id: "project", model: "llama", type: normalizeSessionType("project") });
+  assert.equal(legacy.type, "chat");
+  assert.equal(project.type, "project");
+  assert.equal(normalizeSessionType("invalid"), "chat");
+  await legacy.validate();
+  await project.validate();
+});
+
+test("creates chat and project sessions and falls back to chat for invalid type", async () => {
+  const originalSave = Session.prototype.save;
+  const persisted = [];
+  Session.prototype.save = async function save() { persisted.push(this); return this; };
+  try {
+    for (const [id, type] of [["chat-session", "chat"], ["project-session", "project"], ["invalid-session", "bogus"]]) {
+      const response = await fetch(`${base}/api/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, title: id, model: "llama", type }) });
+      assert.equal(response.status, 201);
+    }
+    assert.deepEqual(persisted.map((session) => session.type), ["chat", "project", "chat"]);
+  } finally {
+    Session.prototype.save = originalSave;
+  }
+});
+
+test("RAG filters isolate project chunks from global chat documents", () => {
+  assert.deepEqual(getRagScopeFilter({ type: "project" }, "p1"), { must: [{ key: "projectSessionId", match: { value: "p1" } }] });
+  assert.deepEqual(getRagScopeFilter({ type: "chat" }, "c1"), { must: [{ is_empty: { key: "projectSessionId" } }] });
+  assert.deepEqual(getRagScopeFilter(null, "legacy"), { must: [{ is_empty: { key: "projectSessionId" } }] });
 });
 
 test("rejects document deletion without source", async () => {

@@ -22,7 +22,7 @@ export function normalizeOriginalName(name) {
 }
 
 export function getDocumentDisplayName(source) {
-  if (source?.startsWith("uploads/")) return path.basename(source);
+  if (source?.startsWith("uploads/") || source?.startsWith("projects/")) return path.basename(source);
   return source;
 }
 
@@ -203,8 +203,8 @@ async function ensureCollectionExists() {
  * @param {string} filePath - 本地暂存文件路径
  * @param {string} [originalName] - 原始文件名，用于 Qdrant payload.source 及防重复替换
  */
-export async function processDocumentToQdrant(filePath, originalName, sessionId) {
-  const docSource = originalName || path.basename(filePath);
+export async function processDocumentToQdrant(filePath, originalName, projectSessionId) {
+  const docSource = projectSessionId ? `projects/${projectSessionId}/${originalName || path.basename(filePath)}` : (originalName || path.basename(filePath));
   console.log(`🚀 开始 RAG 数据管道处理: "${docSource}"`);
 
   const extension = path.extname(docSource).toLowerCase();
@@ -239,8 +239,9 @@ export async function processDocumentToQdrant(filePath, originalName, sessionId)
       payload: {
         text: chunk,
         source: docSource,
+        ...(projectSessionId ? { projectSessionId } : {}),
         chunkIndex: i,
-        ...(sessionId ? { sessionId } : {}),
+        ...(projectSessionId ? { sessionId: projectSessionId } : {}),
       },
     });
 
@@ -261,7 +262,7 @@ export async function processDocumentToQdrant(filePath, originalName, sessionId)
               value: docSource,
             },
           },
-          ...(sessionId ? [{ key: "sessionId", match: { value: sessionId } }] : []),
+          ...(projectSessionId ? [{ key: "projectSessionId", match: { value: projectSessionId } }] : [{ is_empty: { key: "projectSessionId" } }]),
         ],
       },
       wait: true,

@@ -55,6 +55,10 @@ Rules:
 `,
 };
 
+export const getRagScopeFilter = (session, sessionId) => session?.type === "project"
+  ? { must: [{ key: "projectSessionId", match: { value: sessionId } }] }
+  : { must: [{ is_empty: { key: "projectSessionId" } }] };
+
 function readStreamToString(stream) {
   return new Promise((resolve, reject) => {
     const decoder = new StringDecoder("utf8");
@@ -88,7 +92,7 @@ export function normalizeChatOptions(value) {
   };
 }
 
-export function createChatRouter(qdrant) {
+export function createChatRouter(qdrant, { findSession = (id) => Session.findOne({ id }) } = {}) {
   const router = express.Router();
 
 router.post("/generate-title", async (req, res) => {
@@ -244,6 +248,8 @@ router.post("/chat", async (req, res) => {
   // 👈 新增：如果开启了 RAG，先检索知识库并拼接到 Prompt 里
   if (useRag) {
     try {
+      const session = await findSession(sessionId);
+      const ragFilter = getRagScopeFilter(session, sessionId);
       // 1. 把用户的问题变成向量
       const embedRes = await createEmbedding(message, abortController.signal);
 
@@ -252,7 +258,7 @@ router.post("/chat", async (req, res) => {
         query: embedRes.data.embedding,
         limit: RAG_TOP_K,
         with_payload: true,
-        filter: { must: [{ key: "sessionId", match: { value: sessionId } }] },
+        filter: ragFilter,
       });
 
       // 3. 提取文本并打印一行摘要日志

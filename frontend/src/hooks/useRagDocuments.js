@@ -1,28 +1,33 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   deleteRagDocument,
   fetchRagDocuments,
   uploadDocument,
 } from "../api/chatApi";
 
-export function useRagDocuments({ sessionId, setNotice }) {
-  const [documents, setDocuments] = useState([]);
+export function useRagDocuments({ setNotice, sessionId }) {
+  const [documentsForSession, setDocumentsForSession] = useState(null);
   const [isLoadingDocuments, setIsLoadingDocuments] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isDeletingSource, setIsDeletingSource] = useState(null);
+  const requestId = useRef(0);
+
+  useEffect(() => {
+    requestId.current += 1;
+  }, [sessionId]);
 
   const loadDocuments = useCallback(async () => {
+    const currentRequest = ++requestId.current;
     setIsLoadingDocuments(true);
     try {
-      if (!sessionId) { setDocuments([]); return; }
       const result = await fetchRagDocuments(sessionId);
-      setDocuments(Array.isArray(result.documents) ? result.documents : []);
+      if (requestId.current === currentRequest) setDocumentsForSession({ sessionId, documents: Array.isArray(result.documents) ? result.documents : [] });
     } catch (error) {
       setNotice({ severity: "error", message: error.message });
     } finally {
-      setIsLoadingDocuments(false);
+      if (requestId.current === currentRequest) setIsLoadingDocuments(false);
     }
-  }, [sessionId, setNotice]);
+  }, [setNotice, sessionId]);
 
   const upload = useCallback(async (file) => {
     setIsUploading(true);
@@ -31,18 +36,17 @@ export function useRagDocuments({ sessionId, setNotice }) {
       await loadDocuments();
       setNotice({ severity: "success", message: `Document ${file.name} added.` });
     } finally { setIsUploading(false); }
-  }, [loadDocuments, sessionId, setNotice]);
+  }, [loadDocuments, setNotice, sessionId]);
 
   const removeDocument = useCallback(async (source) => {
     setIsDeletingSource(source);
     try {
       await deleteRagDocument(source, sessionId);
-      setDocuments((current) => current.filter((item) => item.source !== source));
+      setDocumentsForSession((current) => current?.sessionId === sessionId ? { ...current, documents: current.documents.filter((item) => item.source !== source) } : current);
       setNotice({ severity: "success", message: "Document deleted." });
     } finally { setIsDeletingSource(null); }
-  }, [sessionId, setNotice]);
+  }, [setNotice, sessionId]);
 
-  useEffect(() => { const timer = setTimeout(loadDocuments, 0); return () => clearTimeout(timer); }, [loadDocuments]);
-
+  const documents = documentsForSession?.sessionId === sessionId ? documentsForSession.documents : [];
   return { documents, isLoadingDocuments, isUploading, isDeletingSource, loadDocuments, upload, removeDocument };
 }

@@ -5,11 +5,10 @@ import {
   MAX_MESSAGES_PER_SESSION,
   MAX_MESSAGE_CONTENT_LENGTH,
 } from "../config/env.js";
-import { Session } from "../models/Session.js";
+import { Session, normalizeSessionType } from "../models/Session.js";
 import { Message } from "../models/Message.js";
 import { getImageByteLength } from "../utils/images.js";
 import { c } from "../utils/terminal.js";
-import { Document } from "../models/Document.js";
 import { COLLECTION_NAME, qdrant } from "../rag-pipeline.js";
 
 const router = express.Router();
@@ -41,6 +40,7 @@ router.get("/sessions", async (req, res) => {
       },
       {
         $addFields: {
+          type: { $ifNull: ["$type", "chat"] },
           messages: {
             $sortArray: { input: "$messages", sortBy: { createdAt: 1 } },
           },
@@ -63,6 +63,18 @@ router.get("/sessions", async (req, res) => {
 // ========================================
 router.delete("/sessions", async (req, res) => {
   try {
+    const projects = await Session.find({ type: "project" }).select("id");
+    if (projects.length) {
+      const collections = await qdrant.getCollections();
+      if (collections.collections.some((item) => item.name === COLLECTION_NAME)) {
+        for (const project of projects) {
+          await qdrant.delete(COLLECTION_NAME, {
+            filter: { must: [{ key: "projectSessionId", match: { value: project.id } }] },
+            wait: true,
+          });
+        }
+      }
+    }
     await Session.deleteMany({});
     await Message.deleteMany({});
     console.log(
@@ -83,6 +95,23 @@ router.delete("/sessions/:id", async (req, res) => {
     const { id } = req.params;
     if (!id || typeof id !== "string" || id.length > 128) {
       return res.status(400).json({ error: "Invalid session id." });
+    }
+
+    const existingSession = await Session.findOne({ id });
+    if (!existingSession) return res.status(404).json({ error: "Session not found." });
+    if (existingSession.type === "project") {
+      try {
+        const collections = await qdrant.getCollections();
+        if (collections.collections.some((item) => item.name === COLLECTION_NAME)) {
+          await qdrant.delete(COLLECTION_NAME, {
+            filter: { must: [{ key: "projectSessionId", match: { value: id } }] },
+            wait: true,
+          });
+        }
+      } catch (error) {
+        console.error("[Sessions] Failed to clean project vectors:", error.message);
+        return res.status(502).json({ error: "Failed to clean project files." });
+      }
     }
 
     // 1. Delete the session document
@@ -116,7 +145,7 @@ router.patch("/sessions/:id", async (req, res) => {
       return res.status(400).json({ error: "Invalid session id." });
     }
 
-    const { title, model, mode, systemInstruction } = req.body;
+    const { title, model, mode, type, systemPrompt } = req.body;
 
     // E3: 字段格式校验
     if (title !== undefined) {
@@ -133,7 +162,9 @@ router.patch("/sessions/:id", async (req, res) => {
     if (mode !== undefined && mode !== "chat" && mode !== "code") {
       return res.status(400).json({ error: "mode must be 'chat' or 'code'." });
     }
-    if (systemInstruction !== undefined && typeof systemInstruction !== "string") return res.status(400).json({ error: "systemInstruction must be a string." });
+    if (systemPrompt !== undefined && typeof systemPrompt !== "string") {
+      return res.status(400).json({ error: "systemPrompt must be a string." });
+    }
 
     const updateFields = { updatedAt: new Date() };
     if (title && typeof title === "string" && title.trim()) {
@@ -145,7 +176,8 @@ router.patch("/sessions/:id", async (req, res) => {
     if (mode && (mode === "chat" || mode === "code")) {
       updateFields.mode = mode;
     }
-    if (systemInstruction !== undefined) updateFields.systemInstruction = normalizeSystemInstruction(systemInstruction);
+    if (type !== undefined) updateFields.type = normalizeSessionType(type);
+    if (systemPrompt !== undefined) updateFields.systemPrompt = systemPrompt.slice(0, 4000);
 
     const updatedSession = await Session.findOneAndUpdate(
       { id },
@@ -313,7 +345,7 @@ router.put("/sessions/:id/messages", async (req, res) => {
 
 router.post("/sessions", async (req, res) => {
   try {
-    const { id, title, mode, model, systemPrompt, systemInstruction } = req.body;
+    const { id, title, mode, model, systemPrompt, systemInstruction, type } = req.body;
     if (!id || typeof id !== "string" || id.length > 128) {
       return res
         .status(400)
@@ -337,6 +369,7 @@ router.post("/sessions", async (req, res) => {
       id,
       title: title || "New Chat",
       mode: mode === "code" ? "code" : "chat",
+      type: normalizeSessionType(type),
       model,
       systemPrompt: systemPrompt || "",
       systemInstruction: normalizeSystemInstruction(systemInstruction),
