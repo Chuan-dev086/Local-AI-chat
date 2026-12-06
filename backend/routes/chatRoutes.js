@@ -19,6 +19,7 @@ import {
   generateTitle,
 } from "../services/ollamaService.js";
 import { getImageByteLength } from "../utils/images.js";
+import { getDocumentDisplayName } from "../rag-pipeline.js";
 import { c, clearLine, timeStamp } from "../utils/terminal.js";
 
 const SYSTEM_PROMPTS = {
@@ -211,6 +212,7 @@ router.post("/chat", async (req, res) => {
 
   let systemMessageContent = customPrompt || SYSTEM_PROMPTS[normalizedMode];
   let isRagActive = false;
+  let ragSources = [];
   const abortController = new AbortController();
   let clientGone = false;
 
@@ -236,6 +238,17 @@ router.post("/chat", async (req, res) => {
 
       // 3. 提取文本并打印一行摘要日志
       const hits = searchResult.points || [];
+      if (hits.length > 0) {
+        const groupedSources = new Map();
+        for (const hit of hits) {
+          const source = typeof hit.payload?.source === "string" ? hit.payload.source : "unknown";
+          const current = groupedSources.get(source) || { source, displayName: getDocumentDisplayName(source), chunkCount: 0, maxScore: null };
+          current.chunkCount += 1;
+          if (typeof hit.score === "number" && (current.maxScore === null || hit.score > current.maxScore)) current.maxScore = hit.score;
+          groupedSources.set(source, current);
+        }
+        ragSources = [...groupedSources.values()];
+      }
       if (hits.length > 0) {
         console.log(
           `  ${c.green}📚 [RAG] Retrieved ${hits.length} chunks (Top K = ${RAG_TOP_K}):${c.reset}`,
@@ -465,6 +478,10 @@ RAG Strict Rules:
     if (finalized || res.writableEnded || res.destroyed) return;
     res.write(JSON.stringify(payload) + "\n");
   };
+
+  if (ragSources.length > 0) {
+    send({ ragSources, totalChunks: ragSources.reduce((total, item) => total + item.chunkCount, 0), done: false });
+  }
 
   // 结束响应（只执行一次），可选地先发送错误帧
   const finalize = (errorMessage) => {
