@@ -11,6 +11,7 @@ import {
   qdrant,
 } from "../rag-pipeline.js";
 import { c } from "../utils/terminal.js";
+import { Session } from "../models/Session.js";
 
 const router = express.Router();
 let ragQdrant = qdrant;
@@ -66,7 +67,12 @@ router.post(
       }
 
       // 2. 调用处理函数，解析并存入 Qdrant
-      await processDocumentToQdrant(filePath, originalName);
+      const projectSessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId : "";
+      if (projectSessionId && !(await Session.findOne({ id: projectSessionId, type: "project" }))) {
+        await fs.unlink(filePath).catch(() => {});
+        return res.status(400).json({ error: "A valid project sessionId is required." });
+      }
+      await processDocumentToQdrant(filePath, originalName, projectSessionId || undefined);
 
       // 处理完成后，删除本地暂存的临时文件
       await fs.unlink(filePath).catch(() => {});
@@ -98,7 +104,7 @@ router.post(
   },
 );
 
-router.get("/rag/documents", async (_req, res) => {
+router.get("/rag/documents", async (req, res) => {
   try {
     const collections = await ragQdrant.getCollections();
     if (!collections.collections.some((item) => item.name === COLLECTION_NAME)) {
@@ -111,12 +117,13 @@ router.get("/rag/documents", async (_req, res) => {
       const page = await ragQdrant.scroll(COLLECTION_NAME, {
         limit: 256,
         offset,
-        with_payload: ["source"],
+        with_payload: ["source", "projectSessionId"],
         with_vector: false,
       });
       for (const point of page.points || []) {
         const source = point.payload?.source;
         if (!source) continue;
+        if (req.query.sessionId ? point.payload?.projectSessionId !== req.query.sessionId : point.payload?.projectSessionId) continue;
         grouped.set(source, (grouped.get(source) || 0) + 1);
       }
       offset = page.next_page_offset;
@@ -138,9 +145,10 @@ router.get("/rag/documents", async (_req, res) => {
 router.delete("/rag/documents", async (req, res) => {
   const source = typeof req.body?.source === "string" ? req.body.source.trim() : "";
   if (!source) return res.status(400).json({ error: "Document source is required." });
+  const projectSessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId : "";
   try {
     await ragQdrant.delete(COLLECTION_NAME, {
-      filter: { must: [{ key: "source", match: { value: source } }] },
+      filter: { must: [{ key: "source", match: { value: source } }, ...(projectSessionId ? [{ key: "projectSessionId", match: { value: projectSessionId } }] : [{ is_empty: { key: "projectSessionId" } }])] },
       wait: true,
     });
     return res.json({ success: true, message: "Document deleted." });
