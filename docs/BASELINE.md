@@ -127,7 +127,7 @@ graph LR
 3. [向量维度 768 硬编码缺乏灵活性](file:///C:/Users/User/Desktop/coding_study_files/js-study/Own%20Project/AI_chat/docs/ARCHITECTURE.md#51-确认的缺陷与风险)
 4. [RAG 模式强行覆盖用户 Prompt 并硬编码中文输出设定](file:///C:/Users/User/Desktop/coding_study_files/js-study/Own%20Project/AI_chat/docs/ARCHITECTURE.md#51-确认的缺陷与风险)
 5. [PDF 上传缺乏体积大小与文件类型校验中间件限制](file:///C:/Users/User/Desktop/coding_study_files/js-study/Own%20Project/AI_chat/docs/ARCHITECTURE.md#51-确认的缺陷与风险)
-6. [服务监听未指定 Host 且完全缺乏身份认证控制（默认监听 0.0.0.0）](file:///C:/Users/User/Desktop/coding_study_files/js-study/Own%20Project/AI_chat/docs/ARCHITECTURE.md#51-确认的缺陷与风险)
+6. [服务默认仅监听本机；手动开放网络访问时没有身份认证控制](file:///C:/Users/User/Desktop/coding_study_files/js-study/Own%20Project/AI_chat/docs/ARCHITECTURE.md#51-确认的缺陷与风险)
 7. [大图 Base64 直接内嵌存入 Message 文档存在突破 MongoDB 16MiB 限制风险](file:///C:/Users/User/Desktop/coding_study_files/js-study/Own%20Project/AI_chat/docs/ARCHITECTURE.md#51-确认的缺陷与风险)
 8. [RAG 检索异常在后端静默捕获，前端与用户完全无感知](file:///C:/Users/User/Desktop/coding_study_files/js-study/Own%20Project/AI_chat/docs/ARCHITECTURE.md#51-确认的缺陷与风险)
 9. [前端多处数据同步 fetch 未校验 response.ok](file:///C:/Users/User/Desktop/coding_study_files/js-study/Own%20Project/AI_chat/docs/ARCHITECTURE.md#51-确认的缺陷与风险)

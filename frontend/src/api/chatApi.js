@@ -314,12 +314,9 @@ export async function streamChat({
     try {
       data = JSON.parse(trimmed);
     } catch (parseError) {
-      console.error(
-        "Failed to parse streaming line:",
-        parseError,
-        trimmed.slice(0, 200),
-      );
-      return;
+      throw new ChatApiError("Received an invalid streaming frame.", {
+        cause: parseError,
+      });
     }
 
     if (data.error) {

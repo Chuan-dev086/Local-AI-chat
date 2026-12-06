@@ -234,7 +234,7 @@ Then open **http://localhost:5173** in your browser.
 
 *(For detailed architectural analysis and code-verified defect items, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#51-确认的缺陷与风险))*
 
-- **Single User & Local Trust**: The server listens on all network interfaces (`0.0.0.0`) by default without authentication or authorization. Designed strictly for trusted local usage.
+- **Single User & Local Trust**: The backend binds to `127.0.0.1` by default, so it is reachable only from the local machine. To allow LAN access, set `HOST` to a non-loopback address; the API has no authentication, so do this only on a trusted network and with appropriate network protections.
 - **Upload Restrictions**: The PDF upload endpoint (`/api/rag/upload`) currently lacks file size limits and MIME-type validation.
 - **Large Image Attachments**: Images uploaded as raw base64 are directly stored in `Message.imageBase64`, which risks hitting MongoDB's 16MiB document limit for high-resolution images.
 - **RAG Silent Fallback**: If vector generation or Qdrant retrieval fails, the backend silently falls back to standard chat without alerting the user.

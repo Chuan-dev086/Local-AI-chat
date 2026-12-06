@@ -77,6 +77,7 @@ process.on("unhandledRejection", (reason) => {
 
 process.on("uncaughtException", (error) => {
   console.error("[Process] uncaught exception:", error);
+  process.exit(1);
 });
 
 // ========================================
@@ -805,15 +806,31 @@ app.post("/api/chat", async (req, res) => {
 
   let systemMessageContent = customPrompt || SYSTEM_PROMPTS[normalizedMode];
   let isRagActive = false;
+  const abortController = new AbortController();
+  let clientGone = false;
+
+  res.on("close", () => {
+    if (!res.writableFinished) {
+      clientGone = true;
+      abortController.abort();
+    }
+  });
 
   // 👈 新增：如果开启了 RAG，先检索知识库并拼接到 Prompt 里
   if (useRag) {
     try {
       // 1. 把用户的问题变成向量
-      const embedRes = await axios.post(`${OLLAMA_URL}/api/embeddings`, {
-        model: EMBEDDING_MODEL,
-        prompt: message,
-      });
+      const embedRes = await axios.post(
+        `${OLLAMA_URL}/api/embeddings`,
+        {
+          model: EMBEDDING_MODEL,
+          prompt: message,
+        },
+        {
+          timeout: OLLAMA_TIMEOUT_MS,
+          signal: abortController.signal,
+        },
+      );
 
       // 2. 去 Qdrant 查最相关的 RAG_TOP_K 个片段
       const searchResult = await qdrant.query(COLLECTION_NAME, {
@@ -872,8 +889,11 @@ RAG Strict Rules:
         );
       }
     } catch (error) {
-      console.error("❌ [RAG] Retrieval failed:", error.message);
-      // 如果检索失败，就静默回退到普通聊天
+      if (clientGone) return;
+      console.error("[RAG] Retrieval failed:", error.message);
+      return res.status(502).json({
+        error: "Knowledge base retrieval failed. Please retry.",
+      });
     }
   }
   const systemMessage = {
@@ -981,19 +1001,10 @@ RAG Strict Rules:
   // 使用 res 的 close 事件：只有客户端在响应未完成时断开，才视为中断。
   // 正常结束时 res.writableFinished 为 true，不会误触发。
 
-  const abortController = new AbortController();
-  let clientGone = false;
   let finalized = false;
   let tokenCount = 0;
   let lastPrinted = 0;
   let sawDone = false;
-
-  res.on("close", () => {
-    if (!res.writableFinished) {
-      clientGone = true;
-      abortController.abort();
-    }
-  });
 
   // ========================================
   // Request Ollama

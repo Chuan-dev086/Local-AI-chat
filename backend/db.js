@@ -17,9 +17,7 @@ export async function connectDB() {
     await mongoose.connect(MONGODB_URI, {
       // Mongoose 7+ defaults are optimized, but explicit options can be added if needed
     });
-    console.log(
-      `[Database] Connected to MongoDB successfully at ${MONGODB_URI}`,
-    );
+    console.log("[Database] Connected to MongoDB successfully.");
   } catch (error) {
     console.error("[Database] Failed to connect to MongoDB:", error.message);
     process.exit(1);

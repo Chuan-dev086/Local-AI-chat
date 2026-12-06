@@ -251,9 +251,9 @@ sequenceDiagram
 5. **PDF 上传缺乏体积大小与文件类型校验中间件限制**
    - **文件位置**：`backend/server.js`，中间件配置 `upload = multer({ dest: "uploads/" })` 及路由 `app.post("/api/rag/upload")`
    - **说明**：Multer 初始化未配置 `limits.fileSize` 和 `fileFilter` 限制，用户可随意上传超大文件或伪造扩展名的非法格式文件，容易引发磁盘占用枯竭或 `pdf-parse` 进程内存溢出崩溃。
-6. **服务监听未指定 Host 且完全缺乏身份认证控制**
+6. **服务默认仅监听本机；手动开放网络访问时没有身份认证控制**
    - **文件位置**：`backend/server.js`，启动入口 `connectDB().then(() => { app.listen(PORT, ...) })`
-   - **说明**：`app.listen(PORT, ...)` 未传入 host 参数，在 Node.js 中不指定 host 时默认监听所有网卡（支持 IPv6 的机器上是 `::`，同时覆盖 IPv4），且整套后端所有 API 路由均无 JWT、API-Key 或 Session 等认证中间件。同一局域网下的任意设备只要知晓端口均可直接调用接口、读取/清空全部历史消息或上传向量数据。
+   - **说明**：后端默认使用 `HOST=127.0.0.1`，仅允许本机访问。若手动将 `HOST` 改为非回环地址，后端没有 JWT、API-Key 或 Session 等认证中间件；同一网络中可访问该端口的设备能够调用 API、读取或清空聊天记录及上传向量数据。
 7. **大图 Base64 直接内嵌存入 Message 文档存在突破 MongoDB 16MiB 限制风险**
    - **文件位置**：`backend/models/Message.js`（`imageBase64` 字段），`backend/server.js`（`app.use(express.json({ limit: "20mb" }))` 及 `PUT /api/sessions/:id/messages`）
    - **说明**：前端支持上传图片并转为 base64 存入 Message 文档，且后端 `express.json` 放宽到了 20MB。然而 MongoDB 引擎对单个 BSON 文档施加了严格的 16MiB 大小上限。当用户在单轮或消息中附加高分辨率大图时，生成的 Message 文档将直接超过 16MiB 导致 `Message.insertMany` 崩溃报错，且当前前后端均缺少图片压缩与尺寸限制处理。
