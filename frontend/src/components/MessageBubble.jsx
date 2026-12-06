@@ -1,5 +1,5 @@
 // src/components/MessageBubble.jsx
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -60,6 +60,10 @@ function MessageBubble({
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState(message.content);
   const [copied, setCopied] = useState(false);
+  const [citationOpen, setCitationOpen] = useState(false);
+  const [selectedSource, setSelectedSource] = useState(0);
+  const ragSources = Array.isArray(message.ragSources) ? message.ragSources : [];
+  useEffect(() => { if (!citationOpen) return undefined; const handleEscape = (event) => { if (event.key === "Escape") setCitationOpen(false); }; window.addEventListener("keydown", handleEscape); return () => window.removeEventListener("keydown", handleEscape); }, [citationOpen]);
 
   const handleStartEdit = () => {
     if (loading) {
@@ -235,9 +239,19 @@ function MessageBubble({
               {isLast && loading && message.content !== "" && (
                 <span className="typing-cursor" />
               )}
-              {Array.isArray(message.ragSources) && message.ragSources.length > 0 && (
-                <div style={{ marginTop: 10, fontSize: 12, color: colors.textMuted, overflowWrap: "anywhere" }}>
+              {ragSources.length > 0 && (
+                <div style={{ marginTop: 10, color: colors.textMuted, overflowWrap: "anywhere" }}>
+                  <button type="button" onClick={() => { setSelectedSource(Math.max(0, ragSources.findIndex((source) => Array.isArray(source.chunks) && source.chunks.length > 0))); setCitationOpen((open) => !open); }} aria-expanded={citationOpen} style={{ border: 0, borderRadius: 6, padding: "4px 7px", background: "transparent", color: "inherit", cursor: "pointer", fontSize: 12, textAlign: "left" }}>
                   📎 Referenced {message.ragSources.reduce((total, source) => total + source.chunkCount, 0)} chunks from: {message.ragSources.map((source) => source.displayName || source.source).join(", ")}
+                  </button>
+                  {citationOpen && ragSources.some((source) => Array.isArray(source.chunks) && source.chunks.length > 0) && (
+                    <div style={{ marginTop: 6, padding: 8, borderRadius: 8, background: isDark ? "rgba(30,41,59,.7)" : "rgba(241,245,249,.9)", transition: "opacity 200ms ease" }}>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+                        {ragSources.map((source, index) => Array.isArray(source.chunks) && source.chunks.length > 0 && <button key={source.source || index} type="button" onClick={() => setSelectedSource(index)} style={{ border: 0, borderRadius: 999, padding: "3px 8px", background: selectedSource === index ? (isDark ? "#475569" : "#cbd5e1") : "transparent", color: "inherit", cursor: "pointer", fontSize: 11 }}>{source.displayName || source.source}</button>)}
+                      </div>
+                      {(ragSources[selectedSource]?.chunks || []).map((chunk, index) => <div key={`${ragSources[selectedSource].source}-${index}`} style={{ marginTop: index ? 8 : 0, fontSize: 12 }}><div style={{ fontWeight: 600 }}>Match {Math.round(chunk.score * 100)}%</div><div style={{ marginTop: 3, whiteSpace: "pre-wrap" }}>{chunk.text}</div></div>)}
+                    </div>
+                  )}
                 </div>
               )}
             </>

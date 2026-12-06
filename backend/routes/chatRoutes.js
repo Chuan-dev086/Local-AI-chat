@@ -256,9 +256,12 @@ router.post("/chat", async (req, res) => {
         const groupedSources = new Map();
         for (const hit of hits) {
           const source = typeof hit.payload?.source === "string" ? hit.payload.source : "unknown";
-          const current = groupedSources.get(source) || { source, displayName: getDocumentDisplayName(source), chunkCount: 0, maxScore: null };
+          const current = groupedSources.get(source) || { source, displayName: getDocumentDisplayName(source), chunkCount: 0, maxScore: null, chunks: [] };
           current.chunkCount += 1;
           if (typeof hit.score === "number" && (current.maxScore === null || hit.score > current.maxScore)) current.maxScore = hit.score;
+          if (current.chunks.length < 3 && typeof hit.score === "number" && Number.isFinite(hit.score) && typeof hit.payload?.text === "string") {
+            current.chunks.push({ score: hit.score, text: hit.payload.text.slice(0, 600) });
+          }
           groupedSources.set(source, current);
         }
         ragSources = [...groupedSources.values()];
