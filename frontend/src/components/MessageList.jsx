@@ -11,6 +11,7 @@ function MessageList({
   onEditMessage,
   onRegenerate,
   onStop,
+  onExplainCode,
 }) {
   const styles = getMessageListStyles(theme);
 
@@ -44,6 +45,7 @@ function MessageList({
           onEditMessage={onEditMessage}
           onRegenerate={onRegenerate}
           onStop={onStop}
+          onExplainCode={onExplainCode}
         />
       ))}
 

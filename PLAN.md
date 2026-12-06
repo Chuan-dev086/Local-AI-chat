@@ -52,7 +52,7 @@
 | [x]  | Markdown Export / 导出聊天记录                       | P9     | 低   | Markdown 导出已完成；TXT 可作为扩展                   |
 | [x]  | Session Search / 对话搜索                            | P15    | 中   | 全局搜索会话标题与内容，`Ctrl/Cmd + K`                |
 | [x]  | Streaming Markdown Fix                               | —      | —    | 流式输出时临时补全未闭合代码围栏、行内代码和加粗标记，防止布局抖动 |
-| [ ]  | Advanced Code Block Interactions                     | —      | —    | 行号、长代码自动折叠、“Explain this code”、复制反馈   |
+| [x]  | Advanced Code Block Interactions                     | —      | —    | 行号、长代码自动折叠、“Explain this code”、复制反馈   |
 | [ ]  | Expanded Keyboard Shortcuts                          | —      | —    | `Ctrl + /` 聚焦输入，`Alt + Up/Down` 切换会话等       |
 | [x]  | Session Pinning & Tagging                            | —      | —    | 会话置顶已完成（`Session.isPinned` 字段、`PATCH /api/sessions/:id/pin` 接口、侧栏图钉按钮与优先排序）；标签管理（Tagging）待实现 |
 | [ ]  | PWA Support                                          | —      | —    | 可安装为 PWA，支持离线访问与原生窗口体验              |
