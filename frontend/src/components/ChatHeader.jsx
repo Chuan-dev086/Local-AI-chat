@@ -54,6 +54,8 @@ function TitleEditor({ initialTitle, onSave, onCancel, styles }) {
 
 function ChatHeader({
   activeSession,
+  showTitle = true,
+  showProjectInstructions = true,
   loading,
   theme,
   onToggleSidebar,
@@ -87,7 +89,7 @@ function ChatHeader({
           <MenuIcon sx={{ fontSize: "1.25rem" }} />
         </IconButton>
 
-        <div
+        {showTitle && (<div
           style={{
             ...styles.titleContainer,
             display: "flex",
@@ -118,12 +120,12 @@ function ChatHeader({
               {activeSession?.title || "New Chat"}
             </h1>
           )}
-        </div>
+        </div>)}
       </Box>
 
       {/* 右侧：仅保留主题切换 */}
       <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-        <Button size="small" onClick={onOpenProjectInstructions} disabled={loading} sx={{ textTransform: "none", color: isDark ? "#cbd5e1" : "text.secondary" }}>Project Instructions</Button>
+        {showProjectInstructions && <Button size="small" onClick={onOpenProjectInstructions} disabled={loading} sx={{ textTransform: "none", color: isDark ? "#cbd5e1" : "text.secondary" }}>Project Instructions</Button>}
         <IconButton
           onClick={onToggleTheme}
           disabled={loading}
