@@ -13,6 +13,8 @@ import {
 import { c } from "../utils/terminal.js";
 
 const router = express.Router();
+let ragQdrant = qdrant;
+export function setRagQdrantClientForTests(client) { ragQdrant = client; }
 
 router.post(
   "/rag/upload",
@@ -98,7 +100,7 @@ router.post(
 
 router.get("/rag/documents", async (_req, res) => {
   try {
-    const collections = await qdrant.getCollections();
+    const collections = await ragQdrant.getCollections();
     if (!collections.collections.some((item) => item.name === COLLECTION_NAME)) {
       return res.json({ documents: [] });
     }
@@ -106,7 +108,7 @@ router.get("/rag/documents", async (_req, res) => {
     const grouped = new Map();
     let offset;
     do {
-      const page = await qdrant.scroll(COLLECTION_NAME, {
+      const page = await ragQdrant.scroll(COLLECTION_NAME, {
         limit: 256,
         offset,
         with_payload: ["source"],
@@ -137,7 +139,7 @@ router.delete("/rag/documents", async (req, res) => {
   const source = typeof req.body?.source === "string" ? req.body.source.trim() : "";
   if (!source) return res.status(400).json({ error: "Document source is required." });
   try {
-    await qdrant.delete(COLLECTION_NAME, {
+    await ragQdrant.delete(COLLECTION_NAME, {
       filter: { must: [{ key: "source", match: { value: source } }] },
       wait: true,
     });
