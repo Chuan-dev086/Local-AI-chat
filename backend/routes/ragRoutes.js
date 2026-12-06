@@ -3,7 +3,13 @@ import multer from "multer";
 import fs from "fs/promises";
 import { MAX_PDF_CHARS, MAX_UPLOAD_MB } from "../config/env.js";
 import { upload } from "../middleware/upload.js";
-import { processPDFToQdrant } from "../rag-pipeline.js";
+import {
+  COLLECTION_NAME,
+  getDocumentDisplayName,
+  normalizeOriginalName,
+  processPDFToQdrant,
+  qdrant,
+} from "../rag-pipeline.js";
 import { c } from "../utils/terminal.js";
 
 const router = express.Router();
@@ -40,7 +46,7 @@ router.post(
     }
 
     const filePath = req.file.path;
-    const originalName = req.file.originalname;
+    const originalName = normalizeOriginalName(req.file.originalname);
 
     console.log(`\n📥 [RAG] Received file: ${originalName}`);
 
@@ -90,5 +96,57 @@ router.post(
     }
   },
 );
+
+router.get("/rag/documents", async (_req, res) => {
+  try {
+    const collections = await qdrant.getCollections();
+    if (!collections.collections.some((item) => item.name === COLLECTION_NAME)) {
+      return res.json({ documents: [] });
+    }
+
+    const grouped = new Map();
+    let offset;
+    do {
+      const page = await qdrant.scroll(COLLECTION_NAME, {
+        limit: 256,
+        offset,
+        with_payload: ["source"],
+        with_vector: false,
+      });
+      for (const point of page.points || []) {
+        const source = point.payload?.source;
+        if (!source) continue;
+        grouped.set(source, (grouped.get(source) || 0) + 1);
+      }
+      offset = page.next_page_offset;
+    } while (offset !== undefined && offset !== null);
+
+    return res.json({
+      documents: [...grouped].map(([source, chunkCount]) => ({
+        source,
+        displayName: getDocumentDisplayName(source),
+        chunkCount,
+      })),
+    });
+  } catch (error) {
+    console.error("[RAG] Failed to list documents:", error.message);
+    return res.status(502).json({ error: "Knowledge base unavailable." });
+  }
+});
+
+router.delete("/rag/documents", async (req, res) => {
+  const source = typeof req.body?.source === "string" ? req.body.source.trim() : "";
+  if (!source) return res.status(400).json({ error: "Document source is required." });
+  try {
+    await qdrant.delete(COLLECTION_NAME, {
+      filter: { must: [{ key: "source", match: { value: source } }] },
+      wait: true,
+    });
+    return res.json({ success: true, message: "Document deleted." });
+  } catch (error) {
+    console.error("[RAG] Failed to delete document:", error.message);
+    return res.status(502).json({ error: "Knowledge base unavailable." });
+  }
+});
 
 export default router;

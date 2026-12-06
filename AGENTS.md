@@ -34,4 +34,4 @@ MongoDB 存会话和消息，Ollama 做聊天与 embedding，Qdrant 做 RAG 向�
 - 建议同步更新到路线图或 PLAN.md 的状态
 
 ## 当前阶段
-Phase 0 → Phase 1（见路线图）。禁止开始 Agent、Tool Calling、Workflow、Python Sandbox 相关工作。
+Phase 2（Knowledge Base Management UI）已开启；Phase 1 的安全加固与前后端模块化重构已完成。继续保持单用户本地信任架构、不引入大型依赖、不破坏流式聊天与现有安全校验；禁止开始 Agent、Tool Calling、Workflow、Python Sandbox 相关工作。
