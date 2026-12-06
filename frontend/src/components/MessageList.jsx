@@ -39,6 +39,7 @@ function MessageList({
           message={message}
           theme={theme}
           isLast={index === activeSession.messages.length - 1}
+          isStreaming={loading && index === activeSession.messages.length - 1 && message.role === "assistant"}
           loading={loading}
           onEditMessage={onEditMessage}
           onRegenerate={onRegenerate}

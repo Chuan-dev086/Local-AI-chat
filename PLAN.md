@@ -37,7 +37,7 @@
 | 状态 | 功能                         | 优先级 | 难度  | 价值 / 说明                                                 |
 | ---- | ---------------------------- | ------ | ----- | ----------------------------------------------------------- |
 | [x]  | RAG Context Indicator        | —      | —     | 使用文档时显示引用切片数量与来源文件徽标 |
-| [ ]  | 文件上传与多格式文档解析     | P12    | 中—高 | PDF 上传已支持解析并入库 Qdrant，纯文本附件已支持；DOCX、CSV、Markdown 等多格式解析待实现 |
+| [x]  | 文件上传与多格式文档解析     | P12    | 中—高 | PDF、Markdown、TXT、CSV 已支持解析并入库 Qdrant |
 | [ ]  | Visual Citations             | —      | —     | AI 回答中可点击脚注 `[1]`，侧栏高亮来源段落                 |
 | [x]  | RAG 知识库与本地向量库       | P13    | 高    | 已集成 Qdrant 向量库与 `nomic-embed-text`，支持 PDF 上传、自动分块、生成向量并写入知识库，提问时支持 `useRag` 检索 Top 10 相关片段并注入 Prompt（早期基础版） |
 | [ ]  | Knowledge Base Management UI | —      | —     | 查看、删除、手动重建上传文档索引、知识库隔离等（未有：文档管理、文档删除、知识库隔离、来源引用） |
@@ -51,7 +51,7 @@
 | [x]  | Dark & Light Mode                                    | —      | —    | 系统感知或手动切换主题                                |
 | [x]  | Markdown Export / 导出聊天记录                       | P9     | 低   | Markdown 导出已完成；TXT 可作为扩展                   |
 | [x]  | Session Search / 对话搜索                            | P15    | 中   | 全局搜索会话标题与内容，`Ctrl/Cmd + K`                |
-| [ ]  | Streaming Markdown Fix                               | —      | —    | 流式输出时优雅处理未闭合代码围栏或 `**`，防止布局抖动 |
+| [x]  | Streaming Markdown Fix                               | —      | —    | 流式输出时临时补全未闭合代码围栏、行内代码和加粗标记，防止布局抖动 |
 | [ ]  | Advanced Code Block Interactions                     | —      | —    | 行号、长代码自动折叠、“Explain this code”、复制反馈   |
 | [ ]  | Expanded Keyboard Shortcuts                          | —      | —    | `Ctrl + /` 聚焦输入，`Alt + Up/Down` 切换会话等       |
 | [x]  | Session Pinning & Tagging                            | —      | —    | 会话置顶已完成（`Session.isPinned` 字段、`PATCH /api/sessions/:id/pin` 接口、侧栏图钉按钮与优先排序）；标签管理（Tagging）待实现 |
