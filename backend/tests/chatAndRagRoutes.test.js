@@ -1,0 +1,61 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import http from "node:http";
+import axios from "axios";
+import ragRouter, { setRagQdrantClientForTests } from "../routes/ragRoutes.js";
+import createChatRouter from "../routes/chatRoutes.js";
+import { normalizeRagSources } from "../routes/sessionRoutes.js";
+
+const app = express();
+app.use(express.json());
+app.use("/api", ragRouter);
+const server = http.createServer(app);
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const base = `http://127.0.0.1:${server.address().port}`;
+after(() => server.close());
+
+test("returns 502 when embedding fails with RAG enabled", async () => {
+  const originalAdapter = axios.defaults.adapter;
+  axios.defaults.adapter = async () => { throw new Error("ollama unavailable"); };
+  const chatApp = express();
+  chatApp.use(express.json());
+  chatApp.use("/api", createChatRouter({ query: async () => ({ points: [] }) }));
+  const chatServer = http.createServer(chatApp);
+  await new Promise((resolve) => chatServer.listen(0, "127.0.0.1", resolve));
+  try {
+    const response = await fetch(`http://127.0.0.1:${chatServer.address().port}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId: "s", message: "q", messages: [], useRag: true }) });
+    assert.equal(response.status, 502);
+  } finally {
+    axios.defaults.adapter = originalAdapter;
+    await new Promise((resolve) => chatServer.close(resolve));
+  }
+});
+
+test("lists Qdrant documents grouped by source", async () => {
+  setRagQdrantClientForTests({
+    getCollections: async () => ({ collections: [{ name: "my_knowledge_base" }] }),
+    scroll: async () => ({ points: [{ payload: { source: "a.md" } }, { payload: { source: "a.md" } }, { payload: { source: "b.csv" } }] }),
+  });
+  const response = await fetch(`${base}/api/rag/documents`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { documents: [{ source: "a.md", displayName: "a.md", chunkCount: 2 }, { source: "b.csv", displayName: "b.csv", chunkCount: 1 }] });
+});
+
+test("rejects document deletion without source", async () => {
+  const response = await fetch(`${base}/api/rag/documents`, { method: "DELETE", headers: { "content-type": "application/json" }, body: "{}" });
+  assert.equal(response.status, 400);
+});
+
+test("returns 502 when the knowledge base is unavailable", async () => {
+  setRagQdrantClientForTests({ getCollections: async () => { throw new Error("qdrant down"); } });
+  const response = await fetch(`${base}/api/rag/documents`);
+  assert.equal(response.status, 502);
+});
+
+test("validates persisted RAG source metadata boundaries", () => {
+  assert.equal(normalizeRagSources([{ source: "a", displayName: "A", chunkCount: 1, maxScore: 0.5 }]).length, 1);
+  assert.equal(normalizeRagSources([{ source: "a", displayName: "A", chunkCount: 0, maxScore: 0.5 }]), undefined);
+  assert.equal(normalizeRagSources([{ source: "a", displayName: "A", chunkCount: 1, maxScore: 2 }]), undefined);
+  assert.equal(normalizeRagSources([{ source: "a".repeat(257), displayName: "A", chunkCount: 1, maxScore: 0.5 }]), undefined);
+});

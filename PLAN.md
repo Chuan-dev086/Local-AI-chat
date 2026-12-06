@@ -73,4 +73,4 @@
 | [ ]  | Desktop App Packaging (Tauri/Electron)            | —      | —    | 打包前端、后端与内嵌 Ollama 为 `.exe` / `.dmg`                                                     |
 | [ ]  | Docker Compose Setup                              | —      | —    | 当前已提供 `docker-compose.yml` 用于容器化部署 Qdrant 向量库；前端、后端及 MongoDB 的全栈一键编排待实现 |
 | [ ]  | TypeScript Migration                              | —      | —    | 渐进迁移前后端到 TypeScript                                                                        |
-| [ ]  | Automated Testing                                 | —      | —    | 使用 Vitest/Jest 测试上下文截断、文本分块等核心逻辑                                                |
+| [x]  | Automated Testing                                 | —      | —    | 使用 Node 原生 `node:test` 覆盖上下文截断、文本分块、RAG 边界与流式解析核心逻辑 |
