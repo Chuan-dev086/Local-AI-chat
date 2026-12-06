@@ -27,6 +27,7 @@
 | 状态 | 功能                            | 优先级 | 难度  | 价值 / 说明                                                                                                  |
 | ---- | ------------------------------- | ------ | ----- | ------------------------------------------------------------------------------------------------------------ |
 | [x]  | Advanced Parameter Tuning UI    | —      | —     | 暴露 `temperature`、`top_p`、`top_k`、`num_ctx` 滑块                                                         |
+| [x]  | Model Generation Parameter Tuning | —     | —     | `temperature`、`top_p`、`num_ctx` 已由请求透传并在服务端进行边界校验 |
 | [ ]  | 设置页                          | P17    | 中    | 配置模型、端口、默认模式、回答语言；可承载参数调优                                                           |
 | [x]  | Multimodal Support (Vision)     | —      | —     | 支持拖拽/上传图片并转 base64 预览渲染，后端支持 20MB 扩容与智能模型轮换路由（自动路由到 qwen2.5vl:3b/llava） |
 | [ ]  | Local Function Calling / Agents | —      | —     | 调用本地工具：读文件、沙箱 Python、获取本地时间等                                                            |
@@ -39,8 +40,10 @@
 | [x]  | RAG Context Indicator        | —      | —     | 使用文档时显示引用切片数量与来源文件徽标 |
 | [x]  | 文件上传与多格式文档解析     | P12    | 中—高 | PDF、Markdown、TXT、CSV 已支持解析并入库 Qdrant |
 | [x]  | Visual Citations             | —      | —     | AI 回答中可点击脚注 `[1]`，侧栏高亮来源段落                 |
+| [x]  | 可视化 RAG 引用切片预览 | — | — | 点击回答中的来源摘要，可查看经过数量、分数与文本长度限制的匹配切片 |
 | [x]  | RAG 知识库与本地向量库       | P13    | 高    | 已集成 Qdrant 向量库与 `nomic-embed-text`，支持 PDF 上传、自动分块、生成向量并写入知识库，提问时支持 `useRag` 检索 Top 10 相关片段并注入 Prompt（早期基础版） |
-| [ ]  | Knowledge Base Management UI | —      | —     | 查看、删除、手动重建上传文档索引、知识库隔离等（未有：文档管理、文档删除、知识库隔离、来源引用） |
+| [x]  | Knowledge Base Management UI | —      | —     | 查看与删除文档；Project Files 按会话隔离并管理专属向量 |
+| [ ]  | Project 内多子会话 `Recents` 列表 | — | — | 当前每个 Project 对应一个会话容器；后续支持一个 Project 下的多个对话 |
 | [x]  | 代码文件分析                 | P14    | 中    | 支持上传 `.js`、`.jsx`、`.py` 等纯文本源码文件作为附件，配合编程助手模式 System Prompt 分析或 review（已实现基础版） |
 
 ## 🎨 UI/UX & Workflow Details
@@ -59,10 +62,10 @@
 
 ## Phase 状态
 
-- [x] Project Workspaces (Scoped RAG & Custom Instructions)
+- [x] Chat / Project Workspaces (Project-scoped RAG, Files & Instructions)
 
 - [x] Phase 1：安全加固与前后端模块化重构
-- [ ] Phase 2：Knowledge Base Management UI（本轮开始实现文档列表查看与删除）
+- [x] Phase 2 核心：知识库文档查看/删除及 Project 专属 Files 管理已落地；后续可继续扩展重建索引与管理体验
 - 约束：不引入大型依赖，不改变现有流式聊天协议，不削弱上传校验、超时、中止与 RAG 502 错误处理。
 
 ## 🛠️ System, Architecture & Engineering

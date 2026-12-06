@@ -48,6 +48,9 @@ No OpenAI, Gemini, or Claude API keys. No external cloud database. Everything ru
 - **Multi-format ingestion**: Upload PDF, Markdown, TXT, or CSV documents. PDF uses `pdf-parse`; text formats use native UTF-8 reading, then all documents are chunked and embedded with `nomic-embed-text` into Qdrant.
 - **Knowledge base management**: View documents and chunk counts, then delete all vectors for a selected source.
 - **RAG-Augmented Q&A**: Toggle `useRag` to retrieve document context. Successful retrieval sends `ragSources` metadata through NDJSON, displays a source badge below the assistant response, and persists it with the message.
+- **Visual citation previews**: Open cited sources from an assistant response to inspect bounded matching text slices and scores.
+- **Claude-style Project workspaces**: Each Project has its own Instructions and Files area, with project-only RAG retrieval and document management. Each Project currently uses one conversation container; a multi-conversation Recents list is not available yet.
+- **Generation parameter tuning**: Adjust `temperature`, `top_p`, and `num_ctx`; the server validates the values before forwarding them to Ollama.
 
 ### ⭐ Custom Prompt Management
 
@@ -195,6 +198,10 @@ npm run dev
 
 Then open **http://localhost:5173** in your browser.
 
+#### Windows one-click startup and stop
+
+On Windows, double-click `start-ai-chat.bat` to check/start Docker and Qdrant, Ollama, MongoDB, the backend, and the frontend, then open the app. Double-click `stop-ai-chat.bat` to stop this project's frontend/backend and Docker Compose services safely; stored data is preserved, and Ollama and MongoDB remain running for other local apps.
+
 ---
 
 ## ⚙️ Configuration
@@ -257,7 +264,12 @@ This project is built entirely around local inference and local storage.
 
 - [x] **RAG (Basic)**: PDF/Markdown/TXT/CSV upload, text extraction, chunking, embedding (`nomic-embed-text`), Qdrant vector storage, and `useRag` context injection
 - [x] **Knowledge Base Management**: View and delete indexed documents, with persisted RAG source badges
-- [ ] **RAG (Advanced)**: Re-index documents, visual citations (`[1]`), and multi-collection / per-session isolation
+- [x] **Visual Citation Previews**: Inspect bounded matching text slices and scores from cited sources
+- [x] **Project Workspace Isolation**: Separate Chat's global knowledge base from Project-scoped files, retrieval, and instructions
+- [ ] **Project Recents**: Support multiple conversation sessions within each Project
+- [ ] **RAG (Advanced)**: Re-index documents and multi-collection management
+- [x] **Generation Parameter Tuning**: Configure `temperature`, `top_p`, and `num_ctx` with server-side validation
+- [x] **Windows One-click Startup and Stop**: Batch entry points orchestrate local dependencies and safely stop project processes
 - [x] **Streaming Markdown Stability**: Temporary completion of unfinished fences, inline code, and bold markers during streaming
 - [x] **Native Automated Tests**: Node `node:test` coverage for backend boundaries and frontend streaming utilities
 - [x] **Session Pinning**: Pin important chats to the top of the sidebar
