@@ -16,6 +16,7 @@ import {
   ChatApiError,
   fetchModels,
   isAbortError,
+  requestJson,
   streamChat,
   syncSessionMessages,
   generateChatTitle,
@@ -411,13 +412,14 @@ function App() {
     const newSession = createNewSession(activeSession?.mode || "chat");
 
     try {
-      await fetch(`${API_BASE}/sessions`, {
+      await requestJson("/sessions", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(newSession),
       });
     } catch (error) {
       console.error("Failed to create session on backend:", error);
+      setNotice({ severity: "error", message: error.message || "新建会话失败。" });
+      return;
     }
 
     setSessions((prev) => sortSessions([newSession, ...prev]));
@@ -455,13 +457,14 @@ function App() {
   const handleRenameSession = async (sessionId, title) => {
     if (loading) return;
     try {
-      await fetch(`${API_BASE}/sessions/${sessionId}`, {
+      await requestJson(`/sessions/${sessionId}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title }),
       });
     } catch (error) {
       console.error("Failed to rename session on backend:", error);
+      setNotice({ severity: "error", message: error.message || "重命名失败。" });
+      return;
     }
 
     patchSession(sessionId, (session) => ({
@@ -480,11 +483,11 @@ function App() {
       return;
 
     try {
-      await fetch(`${API_BASE}/sessions/${sessionId}`, {
-        method: "DELETE",
-      });
+      await requestJson(`/sessions/${sessionId}`, { method: "DELETE" });
     } catch (error) {
       console.error("Failed to delete session on backend:", error);
+      setNotice({ severity: "error", message: error.message || "删除会话失败。" });
+      return;
     }
 
     const remainingSessions = sessions.filter((s) => s.id !== sessionId);
@@ -493,9 +496,8 @@ function App() {
       setSessions([newSession]);
       setActiveSessionId(newSession.id);
       setInput("");
-      fetch(`${API_BASE}/sessions`, {
+      requestJson("/sessions", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(newSession),
       }).catch(console.error);
       return;

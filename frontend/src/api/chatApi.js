@@ -84,6 +84,31 @@ async function readErrorMessage(response) {
   }
 }
 
+/**
+ * 发起 JSON 请求并统一处理网络失败与非 2xx 响应。
+ * 网络失败抛 ChatApiError（cause 为原始 Error）；
+ * 非 2xx 用 readErrorMessage 解析 { error } 后抛 ChatApiError；
+ * 成功返回解析后的 JSON。
+ */
+export async function requestJson(path, options = {}) {
+  let response;
+  const url = `${API_BASE}${path}`;
+  try {
+    response = await fetch(url, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    });
+  } catch (error) {
+    throw new ChatApiError(`无法连接到后端（${path}）。`, { cause: error });
+  }
+  if (!response.ok) {
+    throw new ChatApiError(await readErrorMessage(response), {
+      status: response.status,
+    });
+  }
+  return response.json();
+}
+
 // ========================================
 // Model list
 // ========================================
