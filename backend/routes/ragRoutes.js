@@ -7,7 +7,7 @@ import {
   COLLECTION_NAME,
   getDocumentDisplayName,
   normalizeOriginalName,
-  processPDFToQdrant,
+  processDocumentToQdrant,
   qdrant,
 } from "../rag-pipeline.js";
 import { c } from "../utils/terminal.js";
@@ -52,20 +52,19 @@ router.post(
 
     try {
       // 1. 校验文件头部魔数（必须以 "%PDF-" 开头）
-      const handle = await fs.open(filePath, "r");
-      const magicBuffer = Buffer.alloc(5);
-      await handle.read(magicBuffer, 0, 5, 0);
-      await handle.close();
-
-      if (magicBuffer.toString("utf-8") !== "%PDF-") {
-        await fs.unlink(filePath).catch(() => {});
-        return res.status(400).json({
-          error: "文件格式非法：缺少有效的 PDF 魔数标识 (%PDF-)。",
-        });
+      if (/\.pdf$/i.test(originalName)) {
+        const handle = await fs.open(filePath, "r");
+        const magicBuffer = Buffer.alloc(5);
+        await handle.read(magicBuffer, 0, 5, 0);
+        await handle.close();
+        if (magicBuffer.toString("utf-8") !== "%PDF-") {
+          await fs.unlink(filePath).catch(() => {});
+          return res.status(400).json({ error: "文件格式非法：缺少有效的 PDF 魔数标识 (%PDF-)。" });
+        }
       }
 
       // 2. 调用处理函数，解析并存入 Qdrant
-      await processPDFToQdrant(filePath, originalName);
+      await processDocumentToQdrant(filePath, originalName);
 
       // 处理完成后，删除本地暂存的临时文件
       await fs.unlink(filePath).catch(() => {});
