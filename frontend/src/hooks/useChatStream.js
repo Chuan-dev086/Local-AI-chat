@@ -1,0 +1,29 @@
+import { useRef, useState } from "react";
+import { ChatApiError, generateChatTitle, isAbortError, streamChat, syncSessionMessages } from "../api/chatApi";
+
+const id = () => `msg_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
+const now = () => new Date().toISOString();
+const toApiMessage = (m) => {
+  if (m.role === "user" && m.imageBase64) return { role: "user", content: m.content, images: [m.imageBase64] };
+  if (m.role === "user" && m.file && m.fileContent) {
+    const content = "[SYSTEM NOTE: The user has uploaded a file named \"" + m.file + "\". Here is the file content:]\n```\n" + m.fileContent + "\n```\n\n[User Question]:\n" + m.content;
+    return { role: "user", content };
+  }
+  return { role: m.role, content: m.content };
+};
+export function useChatStream({ activeSession, models, patchSession, patchMessage, setNotice } = {}) {
+  const [input, setInput] = useState(""); const [loading, setLoading] = useState(false); const [attachedFile, setAttachedFile] = useState(null); const [useRag, setUseRag] = useState(false); const abortRef = useRef(null);
+  const resolveModel = () => { if (!activeSession) return null; if (!models.length || models.includes(activeSession.model)) return activeSession.model; return models.includes(activeSession.mode === "code" ? "qwen3:4b-instruct-2507-q4_K_M" : "llama3.2:3b") ? (activeSession.mode === "code" ? "qwen3:4b-instruct-2507-q4_K_M" : "llama3.2:3b") : models[0]; };
+  const stop = () => abortRef.current?.abort();
+  const generate = async ({ baseMessages, userMessage, sessionPatch = {} }) => {
+    const controller = new AbortController(); abortRef.current = controller; const assistantId = id(); const assistant = { id: assistantId, role: "assistant", content: "", createdAt: now() }; let finalMessages = [...baseMessages, userMessage, assistant];
+    patchSession(activeSession.id, (s) => ({ ...s, ...sessionPatch, messages: finalMessages, updatedAt: now() })); setLoading(true); let pending = ""; let frame = null;
+    const flush = () => { if (frame !== null) { cancelAnimationFrame(frame); frame = null; } if (!pending) return; const text = pending; pending = ""; patchMessage(activeSession.id, assistantId, (m) => ({ ...m, content: m.content + text })); finalMessages = finalMessages.map((m) => m.id === assistantId ? { ...m, content: m.content + text } : m); };
+    const schedule = () => { if (frame === null) frame = requestAnimationFrame(flush); };
+    try { await streamChat({ sessionId: activeSession.id, message: toApiMessage(userMessage).content, mode: activeSession.mode, model: sessionPatch.model || activeSession.model, systemPrompt: activeSession.systemPrompt, messages: [...baseMessages, userMessage].map(toApiMessage), useRag, signal: controller.signal, onChunk: (chunk) => { pending += chunk; schedule(); } }); flush(); if (!baseMessages.length && finalMessages.length >= 2) generateChatTitle(finalMessages).then((title) => { if (title && title !== "New Chat") { patchSession(activeSession.id, (s) => ({ ...s, title })); } }); } catch (error) { flush(); if (!isAbortError(error) && !controller.signal.aborted) { finalMessages = finalMessages.filter((m) => m.id !== assistantId); patchSession(activeSession.id, (s) => ({ ...s, messages: s.messages.filter((m) => m.id !== assistantId) })); setNotice?.({ severity: "error", message: error instanceof ChatApiError ? error.message : "发生未知错误，请查看控制台。" }); } else if (!finalMessages.find((m) => m.id === assistantId)?.content.trim()) { finalMessages = finalMessages.filter((m) => m.id !== assistantId); patchSession(activeSession.id, (s) => ({ ...s, messages: s.messages.filter((m) => m.id !== assistantId) })); } } finally { await syncSessionMessages(activeSession.id, finalMessages).catch(console.error); if (abortRef.current === controller) abortRef.current = null; setLoading(false); }
+  };
+  const sendMessage = async () => { const text = input.trim(); if ((!text && !attachedFile) || loading || !activeSession || abortRef.current) return; const model = resolveModel(); const user = { id: id(), role: "user", content: text || "请帮我分析这个文件。", file: attachedFile?.name, fileContent: attachedFile?.content, imageBase64: attachedFile?.imageBase64, mimeType: attachedFile?.mimeType, createdAt: now() }; setInput(""); setAttachedFile(null); await generate({ baseMessages: activeSession.messages, userMessage: user, sessionPatch: { model, title: activeSession.messages.length ? activeSession.title : user.content.slice(0, 12).trim() || "New Chat" } }); };
+  const editMessage = async (index, content) => { if (!content.trim() || loading || !activeSession) return; const original = activeSession.messages[index]; if (!original || original.role !== "user") return; const user = { ...original, id: id(), content: content.trim(), createdAt: now() }; await generate({ baseMessages: activeSession.messages.slice(0, index), userMessage: user }); };
+  const regenerate = (index) => { const target = activeSession.messages[index]?.role === "user" ? index : index - 1; const user = activeSession.messages[target]; if (user?.role === "user") editMessage(target, user.content); };
+  return { input, setInput, loading, attachedFile, setAttachedFile, useRag, setUseRag, sendMessage, editMessage, regenerate, stop, abortRef };
+}
