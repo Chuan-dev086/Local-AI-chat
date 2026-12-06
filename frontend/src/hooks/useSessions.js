@@ -20,7 +20,8 @@ const createNewSession = (mode = "chat", type = "chat") => ({
   mode,
   type,
   model: DEFAULT_MODELS[mode] || DEFAULT_MODELS.chat,
-  systemPrompt: "",
+    systemPrompt: "",
+    systemInstruction: "",
   messages: [],
   isPinned: false,
   createdAt: nowIso(),
@@ -47,6 +48,7 @@ const normalizeSession = (raw) => {
     type: raw.type === "project" ? "project" : "chat",
     model: raw.model || DEFAULT_MODELS[mode],
     systemPrompt: typeof raw.systemPrompt === "string" ? raw.systemPrompt : "",
+    systemInstruction: typeof raw.systemInstruction === "string" ? raw.systemInstruction : "",
     messages: Array.isArray(raw.messages)
       ? raw.messages.map(normalizeMessage).filter(Boolean)
       : [],

@@ -50,6 +50,8 @@ router.post(
 
     const filePath = req.file.path;
     const originalName = normalizeOriginalName(req.file.originalname);
+    const sessionId = typeof req.body?.sessionId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(req.body.sessionId) ? req.body.sessionId : "";
+    if (!sessionId) { await fs.unlink(filePath).catch(() => {}); return res.status(400).json({ error: "Valid sessionId is required." }); }
 
     console.log(`\n📥 [RAG] Received file: ${originalName}`);
 
@@ -119,6 +121,7 @@ router.get("/rag/documents", async (req, res) => {
         offset,
         with_payload: ["source", "projectSessionId"],
         with_vector: false,
+        filter: { must: [{ key: "sessionId", match: { value: sessionId } }] },
       });
       for (const point of page.points || []) {
         const source = point.payload?.source;
@@ -151,6 +154,7 @@ router.delete("/rag/documents", async (req, res) => {
       filter: { must: [{ key: "source", match: { value: source } }, ...(projectSessionId ? [{ key: "projectSessionId", match: { value: projectSessionId } }] : [{ is_empty: { key: "projectSessionId" } }])] },
       wait: true,
     });
+    await Document.deleteOne({ source, sessionId });
     return res.json({ success: true, message: "Document deleted." });
   } catch (error) {
     console.error("[RAG] Failed to delete document:", error.message);

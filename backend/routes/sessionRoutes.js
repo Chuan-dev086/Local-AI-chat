@@ -12,6 +12,8 @@ import { c } from "../utils/terminal.js";
 import { COLLECTION_NAME, qdrant } from "../rag-pipeline.js";
 
 const router = express.Router();
+export const MAX_SYSTEM_INSTRUCTION_LENGTH = 4000;
+export function normalizeSystemInstruction(value) { return typeof value === "string" ? value.trim().slice(0, MAX_SYSTEM_INSTRUCTION_LENGTH) : ""; }
 
 export function normalizeRagSources(value) {
   if (!Array.isArray(value) || value.length > 20) return undefined;
@@ -120,6 +122,8 @@ router.delete("/sessions/:id", async (req, res) => {
 
     // 2. Cascade delete all messages belonging to this session
     await Message.deleteMany({ sessionId: id });
+    await Document.deleteMany({ sessionId: id });
+    await qdrant.delete(COLLECTION_NAME, { filter: { must: [{ key: "sessionId", match: { value: id } }] }, wait: true }).catch((error) => console.warn("[Sessions] Qdrant cleanup failed:", error.message));
 
     console.log(
       `  ${c.yellow}🗑️ [DB] Session ${id.slice(0, 8)} and its messages deleted.${c.reset}`,
@@ -360,6 +364,7 @@ router.post("/sessions", async (req, res) => {
     if (systemPrompt !== undefined && typeof systemPrompt !== "string") {
       return res.status(400).json({ error: "systemPrompt must be a string." });
     }
+    if (systemInstruction !== undefined && typeof systemInstruction !== "string") return res.status(400).json({ error: "systemInstruction must be a string." });
     const newSession = new Session({
       id,
       title: title || "New Chat",
@@ -367,6 +372,7 @@ router.post("/sessions", async (req, res) => {
       type: normalizeSessionType(type),
       model,
       systemPrompt: systemPrompt || "",
+      systemInstruction: normalizeSystemInstruction(systemInstruction),
     });
     await newSession.save();
     res.status(201).json(newSession);

@@ -59,6 +59,8 @@
 
 ## Phase 状态
 
+- [x] Project Workspaces (Scoped RAG & Custom Instructions)
+
 - [x] Phase 1：安全加固与前后端模块化重构
 - [ ] Phase 2：Knowledge Base Management UI（本轮开始实现文档列表查看与删除）
 - 约束：不引入大型依赖，不改变现有流式聊天协议，不削弱上传校验、超时、中止与 RAG 502 错误处理。

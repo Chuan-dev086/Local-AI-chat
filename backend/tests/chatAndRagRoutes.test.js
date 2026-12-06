@@ -40,7 +40,7 @@ test("lists Qdrant documents grouped by source", async () => {
     getCollections: async () => ({ collections: [{ name: "my_knowledge_base" }] }),
     scroll: async () => ({ points: [{ payload: { source: "a.md" } }, { payload: { source: "a.md" } }, { payload: { source: "b.csv" } }, { payload: { source: "p.md", projectSessionId: "p1" } }] }),
   });
-  const response = await fetch(`${base}/api/rag/documents`);
+  const response = await fetch(`${base}/api/rag/documents?sessionId=session_test`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { documents: [{ source: "a.md", displayName: "a.md", chunkCount: 2 }, { source: "b.csv", displayName: "b.csv", chunkCount: 1 }] });
   const projectResponse = await fetch(`${base}/api/rag/documents?sessionId=p1`);
@@ -85,7 +85,7 @@ test("rejects document deletion without source", async () => {
 
 test("returns 502 when the knowledge base is unavailable", async () => {
   setRagQdrantClientForTests({ getCollections: async () => { throw new Error("qdrant down"); } });
-  const response = await fetch(`${base}/api/rag/documents`);
+  const response = await fetch(`${base}/api/rag/documents?sessionId=session_test`);
   assert.equal(response.status, 502);
 });
 
@@ -94,6 +94,11 @@ test("validates persisted RAG source metadata boundaries", () => {
   assert.equal(normalizeRagSources([{ source: "a", displayName: "A", chunkCount: 0, maxScore: 0.5 }]), undefined);
   assert.equal(normalizeRagSources([{ source: "a", displayName: "A", chunkCount: 1, maxScore: 2 }]), undefined);
   assert.equal(normalizeRagSources([{ source: "a".repeat(257), displayName: "A", chunkCount: 1, maxScore: 0.5 }]), undefined);
+});
+
+test("normalizes project instructions at the trusted boundary", () => {
+  assert.equal(normalizeSystemInstruction(`  ${"x".repeat(5000)}  `).length, 4000);
+  assert.equal(normalizeSystemInstruction({ role: "system" }), "");
 });
 
 test("keeps bounded RAG chunk previews and filters invalid chunks", () => {

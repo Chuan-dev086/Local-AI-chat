@@ -11,6 +11,7 @@ const sessionSchema = new mongoose.Schema(
     mode: { type: String, enum: ["chat", "code"], default: "chat" },
     model: { type: String, required: true },
     systemPrompt: { type: String, default: "" },
+    systemInstruction: { type: String, default: "", maxlength: 4000 },
     isPinned: { type: Boolean, default: false, index: true },
   },
   {
