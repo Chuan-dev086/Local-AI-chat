@@ -43,6 +43,7 @@ function ChatInput({
   loading,
   activeSession,
   theme,
+  inputPlaceholder,
   attachedFile,
   models = [],
   modelOptions,
@@ -486,11 +487,7 @@ function ChatInput({
             setHistoryIndex(-1);
           }}
           onKeyDown={handleKeyDown}
-          placeholder={
-            activeSession?.mode === "code"
-              ? "Ask a programming question…"
-              : "Type your message…"
-          }
+          placeholder={inputPlaceholder || (activeSession?.mode === "code" ? "Ask a programming question…" : "Type your message…")}
           disabled={loading}
           multiline
           maxRows={8}
