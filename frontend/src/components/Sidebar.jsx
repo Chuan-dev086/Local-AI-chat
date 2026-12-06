@@ -149,7 +149,7 @@ function Sidebar({
             fullWidth
             sx={styles.newChatBtnSx(loading)}
           >
-            + New Chat
+            + New Project
           </Button>
 
           {/* 👈 新增：上传知识库按钮和隐藏的 input */}

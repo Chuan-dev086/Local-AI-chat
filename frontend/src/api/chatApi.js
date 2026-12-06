@@ -170,9 +170,10 @@ export async function fetchModels({ signal } = {}) {
 }
 
 // 👈 新增：上传 PDF 到知识库
-export async function uploadDocument(file) {
+export async function uploadDocument(file, sessionId) {
   const formData = new FormData();
   formData.append("file", file);
+  formData.append("sessionId", sessionId);
 
   let response;
   try {
@@ -193,14 +194,14 @@ export async function uploadDocument(file) {
   return response.json();
 }
 
-export async function fetchRagDocuments() {
-  return requestJson("/rag/documents");
+export async function fetchRagDocuments(sessionId) {
+  return requestJson(`/rag/documents?sessionId=${encodeURIComponent(sessionId)}`);
 }
 
-export async function deleteRagDocument(source) {
+export async function deleteRagDocument(source, sessionId) {
   return requestJson("/rag/documents", {
     method: "DELETE",
-    body: JSON.stringify({ source }),
+    body: JSON.stringify({ source, sessionId }),
   });
 }
 

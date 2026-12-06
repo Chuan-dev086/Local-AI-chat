@@ -24,6 +24,7 @@ function SystemPromptDialog({
   onClose,
   onSave,
   onSaveAsTemplate,
+  title = "System Prompt",
 }) {
   const [value, setValue] = useState(initialValue || "");
   const [templateName, setTemplateName] = useState("");
@@ -90,7 +91,7 @@ function SystemPromptDialog({
         fullWidth
         maxWidth="md"
       >
-        <DialogTitle>System Prompt</DialogTitle>
+        <DialogTitle>{title}</DialogTitle>
 
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>
@@ -114,6 +115,10 @@ function SystemPromptDialog({
             error={isOverLimit}
             helperText={`${value.length} / ${MAX_LENGTH}`}
           />
+
+          {title === "Project Instructions" && <Box sx={{ display: "flex", gap: 1, mt: 1, flexWrap: "wrap" }}>
+            {[['Kotlin Tutor', "You are a patient Kotlin tutor. Explain concepts step by step with small examples."], ['Code Reviewer', "You are a rigorous code reviewer. Prioritize correctness, security, and actionable fixes."], ['Concise Analyst', "You are a concise analyst. Lead with the answer and keep supporting detail focused."]].map(([label, prompt]) => <Button key={label} size="small" variant="outlined" onClick={() => setValue(prompt)}>{label}</Button>)}
+          </Box>}
 
           {isNaming && (
             <Box sx={{ mt: 2, display: "flex", gap: 1, alignItems: "center" }}>
@@ -149,7 +154,7 @@ function SystemPromptDialog({
             Clear
           </Button>
 
-          {!isNaming && (
+          {!isNaming && onSaveAsTemplate && (
             <Button
               onClick={handleTriggerSaveAsTemplate}
               color="primary"

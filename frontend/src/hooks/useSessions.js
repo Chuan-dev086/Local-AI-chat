@@ -16,10 +16,11 @@ const sortSessions = (items) =>
   );
 const createNewSession = (mode = "chat") => ({
   id: id("session"),
-  title: "New Chat",
+  title: "New Project",
   mode,
   model: DEFAULT_MODELS[mode] || DEFAULT_MODELS.chat,
-  systemPrompt: "",
+    systemPrompt: "",
+    systemInstruction: "",
   messages: [],
   isPinned: false,
   createdAt: nowIso(),
@@ -45,6 +46,7 @@ const normalizeSession = (raw) => {
     mode,
     model: raw.model || DEFAULT_MODELS[mode],
     systemPrompt: typeof raw.systemPrompt === "string" ? raw.systemPrompt : "",
+    systemInstruction: typeof raw.systemInstruction === "string" ? raw.systemInstruction : "",
     messages: Array.isArray(raw.messages)
       ? raw.messages.map(normalizeMessage).filter(Boolean)
       : [],
