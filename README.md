@@ -43,10 +43,11 @@ No OpenAI, Gemini, or Claude API keys. No external cloud database. Everything ru
 - **Clear error reporting**: Model not found, Ollama not running, or a connection interrupted mid-response are shown in the chat instead of failing silently.
 - **Auto-Generate Chat Titles**: First message provides an instant 12-character fallback title; upon completion of the first turn, backend `/api/generate-title` summarizes a concise 3-5 word title via LLM.
 
-### 📚 Knowledge Base & RAG (Early Preview)
+### 📚 Knowledge Base & RAG
 
-- **PDF Ingestion**: Upload PDF documents via the sidebar. Text is automatically extracted (`pdf-parse`), divided into semantic overlapping chunks (1500 chars / 200 overlap), converted into 768-dimensional vectors with `nomic-embed-text`, and indexed into Qdrant.
-- **RAG-Augmented Q&A**: Toggle `useRag` in the chat input to automatically switch to the designated RAG model (`qwen3:4b-instruct-2507-q4_K_M`), retrieve the top 10 relevant document chunks from Qdrant, and ground model responses directly in document context.
+- **Multi-format ingestion**: Upload PDF, Markdown, TXT, or CSV documents. PDF uses `pdf-parse`; text formats use native UTF-8 reading, then all documents are chunked and embedded with `nomic-embed-text` into Qdrant.
+- **Knowledge base management**: View documents and chunk counts, then delete all vectors for a selected source.
+- **RAG-Augmented Q&A**: Toggle `useRag` to retrieve document context. Successful retrieval sends `ragSources` metadata through NDJSON, displays a source badge below the assistant response, and persists it with the message.
 
 ### ⭐ Custom Prompt Management
 
@@ -85,18 +86,18 @@ No OpenAI, Gemini, or Claude API keys. No external cloud database. Everything ru
 ```text
 ┌────────────────────────────────────────────────────────┐
 │                     React Frontend                     │
-│  • Chat UI & NDJSON streaming (src/App.jsx)            │
-│  • API Client (src/api/chatApi.js)                     │
-│  • Custom Prompt Hooks & LocalStorage                  │
+│  • App.jsx + ChatWorkspace + MessageList               │
+│  • Hooks: sessions, chat stream, settings, RAG docs    │
+│  • API Client + streamingMarkdown utility              │
 │  • Markdown, KaTeX & Syntax Highlighting               │
 └───────────────────────────┬────────────────────────────┘
                             │  HTTP REST / NDJSON stream
                             ▼
 ┌────────────────────────────────────────────────────────┐
 │                   Node.js + Express 5                  │
-│  • Request validation & context truncation             │
-│  • Vision model auto-routing                           │
-│  • RAG PDF pipeline & Multer uploads                   │
+│  • app.js + config/middleware/services/routes           │
+│  • Request validation & Vision model auto-routing       │
+│  • Multi-format RAG pipeline & document management      │
 │  • Mongoose ODM models (Session, Message)              │
 └──────────────┬────────────────────┬────────────────────┘
                │                    │
@@ -235,9 +236,8 @@ Then open **http://localhost:5173** in your browser.
 *(For detailed architectural analysis and code-verified defect items, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#51-确认的缺陷与风险))*
 
 - **Single User & Local Trust**: The backend binds to `127.0.0.1` by default, so it is reachable only from the local machine. To allow LAN access, set `HOST` to a non-loopback address; the API has no authentication, so do this only on a trusted network and with appropriate network protections.
-- **Upload Restrictions**: The PDF upload endpoint (`/api/rag/upload`) currently lacks file size limits and MIME-type validation.
 - **Large Image Attachments**: Images uploaded as raw base64 are directly stored in `Message.imageBase64`, which risks hitting MongoDB's 16MiB document limit for high-resolution images.
-- **RAG Silent Fallback**: If vector generation or Qdrant retrieval fails, the backend silently falls back to standard chat without alerting the user.
+- **Network Trust Model**: The default backend host is `127.0.0.1`; changing it to a non-loopback address exposes an unauthenticated API.
 - **Context Window**: Handled by frontend sliding-window truncation (~8000 characters), but extremely long prompts will drop older messages.
 
 ---
@@ -255,8 +255,11 @@ This project is built entirely around local inference and local storage.
 
 ## 🗺️ Roadmap
 
-- [x] **RAG (Basic)**: PDF upload, text extraction, chunking, embedding (`nomic-embed-text`), Qdrant vector storage, and `useRag` context injection
-- [ ] **RAG (Advanced)**: Knowledge base management UI (view, delete, re-index documents), visual citations (`[1]`), multi-collection / per-session isolation, and multi-format support (DOCX, Markdown, CSV)
+- [x] **RAG (Basic)**: PDF/Markdown/TXT/CSV upload, text extraction, chunking, embedding (`nomic-embed-text`), Qdrant vector storage, and `useRag` context injection
+- [x] **Knowledge Base Management**: View and delete indexed documents, with persisted RAG source badges
+- [ ] **RAG (Advanced)**: Re-index documents, visual citations (`[1]`), and multi-collection / per-session isolation
+- [x] **Streaming Markdown Stability**: Temporary completion of unfinished fences, inline code, and bold markers during streaming
+- [x] **Native Automated Tests**: Node `node:test` coverage for backend boundaries and frontend streaming utilities
 - [x] **Session Pinning**: Pin important chats to the top of the sidebar
 - [ ] **Session Tags & Folders**: Organize chats with custom tags and category folders
 - [ ] **Auto-retry**: Automatically retry requests if the Ollama stream unexpectedly disconnects
