@@ -17,6 +17,7 @@ const messageSchema = new mongoose.Schema(
         displayName: { type: String, maxlength: 256 },
         chunkCount: { type: Number, min: 1, max: 100000 },
         maxScore: { type: Number, min: -1, max: 1 },
+        chunks: [{ score: { type: Number, min: -1, max: 1 }, text: { type: String, maxlength: 600 } }],
       }],
       default: undefined,
     },

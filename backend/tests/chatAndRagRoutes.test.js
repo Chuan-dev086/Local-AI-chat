@@ -59,3 +59,16 @@ test("validates persisted RAG source metadata boundaries", () => {
   assert.equal(normalizeRagSources([{ source: "a", displayName: "A", chunkCount: 1, maxScore: 2 }]), undefined);
   assert.equal(normalizeRagSources([{ source: "a".repeat(257), displayName: "A", chunkCount: 1, maxScore: 0.5 }]), undefined);
 });
+
+test("keeps bounded RAG chunk previews and filters invalid chunks", () => {
+  const result = normalizeRagSources([{ source: "a", displayName: "A", chunkCount: 2, maxScore: 0.9, chunks: [
+    { score: 0.9, text: "x".repeat(700) },
+    { score: "bad", text: "ignored" },
+    { score: 0.4, text: "kept" },
+    { score: 0.3, text: "extra" },
+    { score: 0.2, text: "trimmed" },
+  ] }]);
+  assert.equal(result[0].chunks.length, 2);
+  assert.equal(result[0].chunks[0].text.length, 600);
+  assert.deepEqual(result[0].chunks[1], { score: 0.4, text: "kept" });
+});

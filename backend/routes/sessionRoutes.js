@@ -16,7 +16,10 @@ export function normalizeRagSources(value) {
   if (!Array.isArray(value) || value.length > 20) return undefined;
   const sources = value
     .filter((item) => item && typeof item.source === "string" && item.source.length <= 256 && typeof item.displayName === "string" && item.displayName.length <= 256 && Number.isInteger(item.chunkCount) && item.chunkCount > 0 && item.chunkCount <= 100000 && (item.maxScore === null || (typeof item.maxScore === "number" && Number.isFinite(item.maxScore) && item.maxScore >= -1 && item.maxScore <= 1)))
-    .map((item) => ({ source: item.source, displayName: item.displayName, chunkCount: item.chunkCount, maxScore: item.maxScore }));
+    .map((item) => {
+      const chunks = Array.isArray(item.chunks) ? item.chunks.slice(0, 3).filter((chunk) => chunk && typeof chunk.text === "string" && Number.isFinite(chunk.score) && chunk.score >= -1 && chunk.score <= 1).map((chunk) => ({ score: chunk.score, text: chunk.text.slice(0, 600) })) : undefined;
+      return { source: item.source, displayName: item.displayName, chunkCount: item.chunkCount, maxScore: item.maxScore, ...(chunks?.length ? { chunks } : {}) };
+    });
   return sources.length ? sources : undefined;
 }
 
