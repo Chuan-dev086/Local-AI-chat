@@ -26,7 +26,7 @@
 
 | 状态 | 功能                            | 优先级 | 难度  | 价值 / 说明                                                                                                  |
 | ---- | ------------------------------- | ------ | ----- | ------------------------------------------------------------------------------------------------------------ |
-| [ ]  | Advanced Parameter Tuning UI    | —      | —     | 暴露 `temperature`、`top_p`、`top_k`、`num_ctx` 滑块                                                         |
+| [x]  | Advanced Parameter Tuning UI    | —      | —     | 暴露 `temperature`、`top_p`、`top_k`、`num_ctx` 滑块                                                         |
 | [ ]  | 设置页                          | P17    | 中    | 配置模型、端口、默认模式、回答语言；可承载参数调优                                                           |
 | [x]  | Multimodal Support (Vision)     | —      | —     | 支持拖拽/上传图片并转 base64 预览渲染，后端支持 20MB 扩容与智能模型轮换路由（自动路由到 qwen2.5vl:3b/llava） |
 | [ ]  | Local Function Calling / Agents | —      | —     | 调用本地工具：读文件、沙箱 Python、获取本地时间等                                                            |
