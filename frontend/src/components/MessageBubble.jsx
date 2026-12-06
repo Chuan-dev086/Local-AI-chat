@@ -7,6 +7,7 @@ import rehypeKatex from "rehype-katex";
 import { Button, TextField, Tooltip } from "@mui/material";
 import { ContentCopy, Edit, Refresh, Check } from "@mui/icons-material";
 import { getMessageBubbleStyles, getThemeStyles } from "../theme/theme";
+import { stabilizeStreamingMarkdown } from "../utils/streamingMarkdown";
 import CopyButton from "./CopyButton";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { nightOwl } from "react-syntax-highlighter/dist/esm/styles/prism";
@@ -46,6 +47,7 @@ function MessageBubble({
   theme,
   index,
   isLast,
+  isStreaming = false,
   loading,
   onEditMessage,
   onRegenerate,
@@ -54,6 +56,7 @@ function MessageBubble({
   const { isDark, colors } = getThemeStyles(theme);
   const isUser = message.role === "user";
   const styles = getMessageBubbleStyles(theme, isUser);
+  const renderedContent = isStreaming ? stabilizeStreamingMarkdown(message.content) : message.content;
 
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState(message.content);
@@ -246,7 +249,7 @@ function MessageBubble({
                   },
                 }}
               >
-                {message.content}
+                {renderedContent}
               </ReactMarkdown>
 
               {/* AI 流式输出时的闪烁光标 */}
