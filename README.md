@@ -45,7 +45,7 @@ No OpenAI, Gemini, or Claude API keys. No external cloud database. Everything ru
 
 ### 📚 Knowledge Base & RAG
 
-- **Multi-format ingestion**: Upload PDF, Markdown, TXT, or CSV documents. PDF uses `pdf-parse`; text formats use native UTF-8 reading, then all documents are chunked and embedded with `nomic-embed-text` into Qdrant.
+- **Multi-format ingestion (Project workspace only)**: Upload PDF, Markdown, TXT, or CSV documents from a Project's Files panel. PDF uses `pdf-parse`; text formats use native UTF-8 reading, then all documents are chunked and embedded with `nomic-embed-text` into Qdrant. Plain Chat has no upload entry and only retrieves the existing global vector set.
 - **Knowledge base management**: View documents and chunk counts, then delete all vectors for a selected source.
 - **RAG-Augmented Q&A**: Toggle `useRag` to retrieve document context. Successful retrieval sends `ragSources` metadata through NDJSON, displays a source badge below the assistant response, and persists it with the message.
 - **Visual citation previews**: Open cited sources from an assistant response to inspect bounded matching text slices and scores.
@@ -141,7 +141,7 @@ No OpenAI, Gemini, or Claude API keys. No external cloud database. Everything ru
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) (v18+ LTS recommended)
+- [Node.js](https://nodejs.org/) (Node >= 22.12)
 - [MongoDB](https://www.mongodb.com/try/download/community) (running locally on port `27017` by default)
 - [Ollama](https://ollama.com/)
 - [Docker & Docker Compose](https://www.docker.com/) (for running Qdrant vector database)

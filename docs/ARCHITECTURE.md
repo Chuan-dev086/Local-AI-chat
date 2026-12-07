@@ -1,6 +1,6 @@
 # Local AI Chat 架构与运行风险
 
-本文以当前代码为准，描述模块边界、数据模型、Chat/Project 工作区、数据流、RAG 与本地运维方式。
+本文以当前代码为准，描述模块边界、数据模型、Chat/Project 工作区、数据流、RAG 与本地运维方式。运行环境要求 Node.js >= 22.12。
 
 ## 1. 系统组件
 
@@ -82,7 +82,7 @@ flowchart LR
 
 ### 上传与文档管理
 
-`POST /api/rag/upload` 使用 Multer 限制单文件大小和数量，允许 `.pdf`、`.md`、`.markdown`、`.txt`、`.csv`。Project 上传要求有效的 Project `sessionId`；文件经过提取和切块后嵌入并写入 Qdrant，向量 payload 带有来源及会话/项目范围字段，Document 模型记录项目文件元数据。PDF 校验 `%PDF-` 魔数；文本文件以 UTF-8 读取并检查空内容与字符上限。
+`POST /api/rag/upload` 使用 Multer 限制单文件大小和数量，允许 `.pdf`、`.md`、`.markdown`、`.txt`、`.csv`。上传入口只存在于 Project 工作区的 Files 面板；普通 Chat 前端不提供上传，仅检索既有全局向量。Project 上传要求有效的 Project `sessionId`；文件经过提取和切块后嵌入并写入 Qdrant，向量 payload 带有来源及会话/项目范围字段，Document 模型记录项目文件元数据。PDF 校验 `%PDF-` 魔数；文本文件以 UTF-8 读取并检查空内容与字符上限。
 
 - `GET /api/rag/documents?sessionId=...`：按 `sessionId` 分页读取 Qdrant payload 并聚合切片数。
 - `DELETE /api/rag/documents`：按 source 与项目范围精确删除向量，并删除匹配的 Document 元数据。

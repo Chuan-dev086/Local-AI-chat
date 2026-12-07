@@ -1,3 +1,4 @@
+import express from "express";
 import { connectDB } from "./db.js";
 import app from "./app.js";
 import {
@@ -19,6 +20,25 @@ process.on("uncaughtException", (error) => {
   process.exit(1);
 });
 
+// DNS rebinding defense: only accept requests whose Host header targets loopback on our port.
+const ALLOWED_HOSTS = new Set([
+  `localhost:${PORT}`,
+  `127.0.0.1:${PORT}`,
+  `[::1]:${PORT}`,
+  "localhost",
+  "127.0.0.1",
+]);
+
+function hostCheck(req, res, next) {
+  const host = typeof req.headers.host === "string" ? req.headers.host.toLowerCase() : "";
+  if (ALLOWED_HOSTS.has(host)) return next();
+  return res.status(403).json({ error: "Forbidden" });
+}
+
+const guardedApp = express();
+guardedApp.use(hostCheck);
+guardedApp.use(app);
+
 connectDB().then(() => {
   const isLoopback = ["127.0.0.1", "localhost", "::1"].includes(HOST);
   if (!isLoopback) {
@@ -29,7 +49,7 @@ connectDB().then(() => {
     console.warn("=".repeat(70) + "\n");
   }
 
-  const server = app.listen(PORT, HOST, () => {
+  const server = guardedApp.listen(PORT, HOST, () => {
     const addr = server.address();
     const actualHost = typeof addr === "object" && addr ? addr.address : HOST;
     const actualPort = typeof addr === "object" && addr ? addr.port : PORT;

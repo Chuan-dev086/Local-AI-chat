@@ -296,8 +296,9 @@ router.post("/chat", async (req, res) => {
       }
 
       const contextText = hits
-        .map((hit) => hit.payload?.text)
+        .map((hit) => (typeof hit.payload?.text === "string" ? hit.payload.text : ""))
         .filter(Boolean)
+        .map((text) => text.replace(/===\s*(?:END OF CONTEXT|RAG KNOWLEDGE BASE CONTEXT)\s*===/gi, "[separator removed]"))
         .join("\n\n---\n\n");
 
       if (contextText.trim()) {
