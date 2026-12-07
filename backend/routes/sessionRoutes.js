@@ -7,6 +7,7 @@ import {
 } from "../config/env.js";
 import { Session, normalizeSessionType } from "../models/Session.js";
 import { Message } from "../models/Message.js";
+import { Document } from "../models/Document.js";
 import { getImageByteLength } from "../utils/images.js";
 import { c } from "../utils/terminal.js";
 import { COLLECTION_NAME, qdrant } from "../rag-pipeline.js";

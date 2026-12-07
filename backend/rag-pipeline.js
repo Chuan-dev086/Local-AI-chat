@@ -167,7 +167,7 @@ async function generateEmbedding(text) {
     const response = await axios.post(`${OLLAMA_URL}/api/embeddings`, {
       model: EMBEDDING_MODEL,
       prompt: text,
-    });
+    }, { timeout: 30000 });
     return response.data.embedding;
   } catch (error) {
     console.error("❌ 生成向量失败:", error.message);

@@ -6,6 +6,10 @@ dist/
 # Qdrant Docker Data
 qdrant_storage/
 
+# Multer temp uploads
+uploads/
+backend/uploads/
+
 # Test files
 test.pdf
 backend/test.pdf

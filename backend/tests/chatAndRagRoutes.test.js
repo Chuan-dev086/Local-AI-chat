@@ -8,6 +8,9 @@ import createChatRouter, { getRagScopeFilter } from "../routes/chatRoutes.js";
 import { normalizeRagSources, normalizeSystemInstruction } from "../routes/sessionRoutes.js";
 import sessionRouter from "../routes/sessionRoutes.js";
 import { Session, normalizeSessionType } from "../models/Session.js";
+import { Message } from "../models/Message.js";
+import { Document } from "../models/Document.js";
+import { COLLECTION_NAME, qdrant } from "../rag-pipeline.js";
 
 const app = express();
 app.use(express.json());
@@ -112,4 +115,42 @@ test("keeps bounded RAG chunk previews and filters invalid chunks", () => {
   assert.equal(result[0].chunks.length, 2);
   assert.equal(result[0].chunks[0].text.length, 600);
   assert.deepEqual(result[0].chunks[1], { score: 0.4, text: "kept" });
+});
+
+test("deletes a project session and cleans Session, Message, Document and project vectors", async () => {
+  const originals = {
+    findOne: Session.findOne,
+    findOneAndDelete: Session.findOneAndDelete,
+    messageDeleteMany: Message.deleteMany,
+    documentDeleteMany: Document.deleteMany,
+    getCollections: qdrant.getCollections,
+    delete: qdrant.delete,
+  };
+  const deleted = { messages: [], documents: [], vectors: [] };
+  const session = { id: "project-del", type: "project" };
+  Session.findOne = async () => session;
+  Session.findOneAndDelete = async () => session;
+  Message.deleteMany = async (filter) => { deleted.messages.push(filter); return { deletedCount: 1 }; };
+  Document.deleteMany = async (filter) => { deleted.documents.push(filter); return { deletedCount: 1 }; };
+  qdrant.getCollections = async () => ({ collections: [{ name: COLLECTION_NAME }] });
+  qdrant.delete = async (collection, params) => { deleted.vectors.push({ collection, ...params }); return {}; };
+  try {
+    const response = await fetch(`${base}/api/sessions/${session.id}`, { method: "DELETE" });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { success: true, sessionId: session.id });
+    assert.deepEqual(deleted.messages, [{ sessionId: session.id }]);
+    assert.deepEqual(deleted.documents, [{ sessionId: session.id }]);
+    assert.deepEqual(deleted.vectors.map((call) => call.filter), [
+      { must: [{ key: "projectSessionId", match: { value: session.id } }] },
+      { must: [{ key: "sessionId", match: { value: session.id } }] },
+    ]);
+    assert.ok(deleted.vectors.every((call) => call.collection === COLLECTION_NAME));
+  } finally {
+    Session.findOne = originals.findOne;
+    Session.findOneAndDelete = originals.findOneAndDelete;
+    Message.deleteMany = originals.messageDeleteMany;
+    Document.deleteMany = originals.documentDeleteMany;
+    qdrant.getCollections = originals.getCollections;
+    qdrant.delete = originals.delete;
+  }
 });
