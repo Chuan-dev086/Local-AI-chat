@@ -2,6 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import http from "node:http";
+import fs from "node:fs/promises";
 import axios from "axios";
 import ragRouter, { setRagQdrantClientForTests } from "../routes/ragRoutes.js";
 import createChatRouter, { getRagScopeFilter } from "../routes/chatRoutes.js";
@@ -10,7 +11,7 @@ import sessionRouter from "../routes/sessionRoutes.js";
 import { Session, normalizeSessionType } from "../models/Session.js";
 import { Message } from "../models/Message.js";
 import { Document } from "../models/Document.js";
-import { COLLECTION_NAME, qdrant } from "../rag-pipeline.js";
+import { COLLECTION_NAME, processDocumentToQdrant, qdrant } from "../rag-pipeline.js";
 
 const app = express();
 app.use(express.json());
@@ -20,6 +21,36 @@ const server = http.createServer(app);
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 after(() => server.close());
+
+test("keeps old document vectors when the new batch upsert fails", async () => {
+  const originals = {
+    readFile: fs.readFile,
+    getCollections: qdrant.getCollections,
+    upsert: qdrant.upsert,
+    delete: qdrant.delete,
+    adapter: axios.defaults.adapter,
+  };
+  const calls = [];
+  fs.readFile = async () => "A document body large enough to produce a chunk.";
+  qdrant.getCollections = async () => ({ collections: [{ name: COLLECTION_NAME }] });
+  qdrant.upsert = async (_collection, { points }) => {
+    calls.push({ type: "upsert", points });
+    throw new Error("upsert failed");
+  };
+  qdrant.delete = async (...args) => { calls.push({ type: "delete", args }); };
+  axios.defaults.adapter = async () => ({ data: { embedding: Array(768).fill(0.1) }, status: 200, statusText: "OK", headers: {}, config: {} });
+  try {
+    await assert.rejects(processDocumentToQdrant("document.txt", "document.txt"), /upsert failed/);
+    assert.deepEqual(calls.map(({ type }) => type), ["upsert"]);
+    assert.ok(calls[0].points.every((point) => point.payload.batchId));
+  } finally {
+    fs.readFile = originals.readFile;
+    qdrant.getCollections = originals.getCollections;
+    qdrant.upsert = originals.upsert;
+    qdrant.delete = originals.delete;
+    axios.defaults.adapter = originals.adapter;
+  }
+});
 
 test("returns 502 when embedding fails with RAG enabled", async () => {
   const originalAdapter = axios.defaults.adapter;

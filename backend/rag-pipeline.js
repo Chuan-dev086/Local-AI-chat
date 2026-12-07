@@ -226,6 +226,7 @@ export async function processDocumentToQdrant(filePath, originalName, projectSes
   }
 
   const chunks = splitTextIntoChunks(cleanedText);
+  const batchId = uuidv4();
   await ensureCollectionExists();
 
   console.log("🧠 正在为每个文本块生成向量...");
@@ -239,6 +240,7 @@ export async function processDocumentToQdrant(filePath, originalName, projectSes
       payload: {
         text: chunk,
         source: docSource,
+        batchId,
         ...(projectSessionId ? { projectSessionId } : {}),
         chunkIndex: i,
         ...(projectSessionId ? { sessionId: projectSessionId } : {}),
@@ -250,19 +252,20 @@ export async function processDocumentToQdrant(filePath, originalName, projectSes
     }
   }
 
-  // 4.1 防重复：切块向量全部生成完毕后，再按 payload.source === docSource 删除该文件已有的旧向量点
+  console.log(`📤 正在将 ${points.length} 个向量点存入 Qdrant...`);
+  await qdrant.upsert(COLLECTION_NAME, { points: points });
+
+  // 4.1 新批次写入成功后，再清理同名文档的旧批次
   console.log(`🧹 检查并清理 Qdrant 中已有同名文档切片: "${docSource}"...`);
   try {
     await qdrant.delete(COLLECTION_NAME, {
       filter: {
         must: [
-          {
-            key: "source",
-            match: {
-              value: docSource,
-            },
-          },
+          { key: "source", match: { value: docSource } },
           ...(projectSessionId ? [{ key: "projectSessionId", match: { value: projectSessionId } }] : [{ is_empty: { key: "projectSessionId" } }]),
+        ],
+        must_not: [
+          { key: "batchId", match: { value: batchId } },
         ],
       },
       wait: true,
@@ -270,9 +273,6 @@ export async function processDocumentToQdrant(filePath, originalName, projectSes
   } catch (deleteError) {
     console.warn(`⚠️ 删除旧数据警告 (非致命): ${deleteError.message}`);
   }
-
-  console.log(`📤 正在将 ${points.length} 个向量点存入 Qdrant...`);
-  await qdrant.upsert(COLLECTION_NAME, { points: points });
 
   console.log(`🎉 RAG 数据管道处理完成，文档 "${docSource}" 成功入库 ${points.length} 个切片！`);
 }
