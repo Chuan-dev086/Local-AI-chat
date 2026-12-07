@@ -26,7 +26,7 @@ export function createEmbedding(prompt, signal) {
   return axios.post(
     `${OLLAMA_URL}/api/embeddings`,
     { model: EMBEDDING_MODEL, prompt },
-    { timeout: OLLAMA_TIMEOUT_MS, signal },
+    { timeout: 30000, signal },
   );
 }
 
