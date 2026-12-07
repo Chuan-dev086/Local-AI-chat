@@ -29,7 +29,9 @@ export function normalizeRagSources(value) {
 
 router.get("/sessions", async (req, res) => {
   try {
+    const projectId = typeof req.query.projectId === "string" ? req.query.projectId.trim() : "";
     const sessions = await Session.aggregate([
+      ...(projectId ? [{ $match: { projectId } }] : []),
       { $sort: { isPinned: -1, updatedAt: -1 } },
       {
         $lookup: {
@@ -121,7 +123,17 @@ router.delete("/sessions/:id", async (req, res) => {
       return res.status(404).json({ error: "Session not found." });
     }
 
-    // 2. Cascade delete all messages belonging to this session
+    // 2. Cascade delete all child sessions (for projects) and their messages
+    if (existingSession.type === "project") {
+      const childSessions = await Session.find({ projectId: id }).select("id").lean();
+      const childIds = childSessions.map((s) => s.id).filter(Boolean);
+      if (childIds.length) {
+        await Message.deleteMany({ sessionId: { $in: childIds } });
+        await Session.deleteMany({ projectId: id });
+      }
+    }
+
+    // 3. Cascade delete all messages belonging to this session
     await Message.deleteMany({ sessionId: id });
     await Document.deleteMany({ sessionId: id });
     await qdrant.delete(COLLECTION_NAME, { filter: { must: [{ key: "sessionId", match: { value: id } }] }, wait: true }).catch((error) => console.warn("[Sessions] Qdrant cleanup failed:", error.message));
@@ -350,11 +362,14 @@ router.put("/sessions/:id/messages", async (req, res) => {
 
 router.post("/sessions", async (req, res) => {
   try {
-    const { id, title, mode, model, systemPrompt, systemInstruction, type } = req.body;
+    const { id, title, mode, model, systemPrompt, systemInstruction, type, projectId } = req.body;
     if (!id || typeof id !== "string" || id.length > 128) {
       return res
         .status(400)
         .json({ error: "Session id is required and must be ≤ 128 chars." });
+    }
+    if (projectId !== undefined && projectId !== null && (typeof projectId !== "string" || projectId.length > 128)) {
+      return res.status(400).json({ error: "projectId must be a string ≤ 128 chars." });
     }
     if (!model || typeof model !== "string" || model.length > 128) {
       return res
@@ -375,6 +390,7 @@ router.post("/sessions", async (req, res) => {
       title: title || "New Chat",
       mode: mode === "code" ? "code" : "chat",
       type: normalizeSessionType(type),
+      projectId: typeof projectId === "string" && projectId.trim() ? projectId.trim() : null,
       model,
       systemPrompt: systemPrompt || "",
       systemInstruction: normalizeSystemInstruction(systemInstruction),
