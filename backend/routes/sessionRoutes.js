@@ -244,6 +244,10 @@ router.put("/sessions/:id/messages", async (req, res) => {
       return res.status(400).json({ error: "Invalid session id." });
     }
 
+    if (!(await Session.findOne({ id }))) {
+      return res.status(404).json({ error: "Session not found." });
+    }
+
     const { messages } = req.body ?? {};
 
     if (!Array.isArray(messages)) {
