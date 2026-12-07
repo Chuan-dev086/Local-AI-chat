@@ -47,16 +47,16 @@ try {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw "Docker CLI was not found. Install Docker Desktop and try again." }
     docker info --format "{{.ServerVersion}}" 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) {
-      $dockerDesktop = @("$env:ProgramFiles\Docker\Docker\Docker Desktop.exe", "$env:ProgramW6432\Docker\Docker\Docker Desktop.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+      $dockerDesktop = @("C:\Program Files\Docker\Docker\Docker Desktop.exe", "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe", "$env:ProgramW6432\Docker\Docker\Docker Desktop.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
       if (-not $dockerDesktop) { throw "Docker Desktop is not running and its executable could not be found." }
-      Write-Host "Starting Docker Desktop..."
+      Write-Host "Starting Docker Desktop and waiting for engine..."
       Start-Process -FilePath $dockerDesktop -WindowStyle Hidden | Out-Null
-      $deadline = (Get-Date).AddSeconds(180)
+      $deadline = (Get-Date).AddSeconds(60)
       do {
-        Start-Sleep -Seconds 3
+        Start-Sleep -Seconds 2
         docker info --format "{{.ServerVersion}}" 2>$null | Out-Null
       } while ($LASTEXITCODE -ne 0 -and (Get-Date) -lt $deadline)
-      if ($LASTEXITCODE -ne 0) { throw "Docker did not become ready within 180 seconds." }
+      if ($LASTEXITCODE -ne 0) { throw "Docker engine did not become ready within 60 seconds." }
     }
     Push-Location $Root
     try { docker compose up -d; if ($LASTEXITCODE -ne 0) { throw "docker compose up -d failed." } }

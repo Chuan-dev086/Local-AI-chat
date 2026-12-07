@@ -94,6 +94,9 @@ function ChatHeader({
             ...styles.titleContainer,
             display: "flex",
             alignItems: "center",
+            gap: 8,
+            minWidth: 0,
+            overflow: "hidden",
           }}
         >
           {isRenaming ? (
@@ -107,18 +110,42 @@ function ChatHeader({
               styles={styles}
             />
           ) : (
-            <h1
-              title="Double-click to rename"
-              onDoubleClick={!loading ? () => setIsRenaming(true) : undefined}
-              style={{
-                ...styles.title,
-                cursor: loading ? "default" : "text",
-                userSelect: "none",
-                margin: 0,
-              }}
-            >
-              {activeSession?.title || "New Chat"}
-            </h1>
+            <>
+              <h1
+                title="Double-click to rename"
+                onDoubleClick={!loading ? () => setIsRenaming(true) : undefined}
+                style={{
+                  ...styles.title,
+                  color: isDark ? "#f1f5f9" : styles.title.color,
+                  cursor: loading ? "default" : "text",
+                  userSelect: "none",
+                  margin: 0,
+                  flexShrink: activeSession?.type === "project" ? 0 : 1,
+                  maxWidth: activeSession?.type === "project" ? "45%" : "100%",
+                }}
+              >
+                {activeSession?.title || "New Chat"}
+              </h1>
+              {activeSession?.type === "project" && (
+                <>
+                  <span style={{ color: isDark ? "#94a3b8" : "#64748b", flexShrink: 0, userSelect: "none" }}>/</span>
+                  <span
+                    title={activeSession.description || "A focused workspace for this project."}
+                    style={{
+                      color: isDark ? "#94a3b8" : "#64748b",
+                      fontSize: 13,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      minWidth: 0,
+                      flex: 1,
+                    }}
+                  >
+                    {activeSession.description || "A focused workspace for this project."}
+                  </span>
+                </>
+              )}
+            </>
           )}
         </div>)}
       </Box>
