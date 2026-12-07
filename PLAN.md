@@ -3,6 +3,13 @@
 > 整合自 `AI_chat/local AI model todolist.md` 与 `AI_chat/Qwen_markdown_20261028_cqe94rbuw.md`。  
 > 图例：`[x]` 已完成，`[ ]` 待办/实验；`P1-P18` 来自 todolist；`—` 表示原文件未提供；重叠项已合并。
 
+## 近期修复
+
+- [x] Host 头白名单校验
+- [x] 删除会话 Document 引用修复
+- [x] RAG 检索 embedding 超时保护
+- [x] RAG 分隔符防注入转义
+
 ## 🌟 Core Chat Experience
 
 | 状态 | 功能                                         | 优先级 | 难度  | 价值 / 说明                                              |
