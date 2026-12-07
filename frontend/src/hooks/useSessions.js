@@ -121,8 +121,9 @@ export function useSessions({ setNotice } = {}) {
     };
   }, [setNotice]);
 
-  const createSession = useCallback(async (type = "chat") => {
-    const session = createNewSession("chat", type === "project" ? "project" : "chat");
+  const createSession = useCallback(async (type = "chat", extra = {}) => {
+    const base = createNewSession("chat", type === "project" ? "project" : "chat");
+    const session = { ...base, ...extra };
     await requestJson("/sessions", {
       method: "POST",
       body: JSON.stringify(session),
@@ -148,7 +149,7 @@ export function useSessions({ setNotice } = {}) {
   const deleteSession = useCallback(
     async (sessionId) => {
       await requestJson(`/sessions/${sessionId}`, { method: "DELETE" });
-      const remaining = sessions.filter((s) => s.id !== sessionId);
+      const remaining = sessions.filter((s) => s.id !== sessionId && s.projectId !== sessionId);
       if (!remaining.length) {
         const fresh = createNewSession();
         setSessions([fresh]);

@@ -171,6 +171,7 @@ test("keeps bounded RAG chunk previews and filters invalid chunks", () => {
 test("deletes a project session and cleans Session, Message, Document and project vectors", async () => {
   const originals = {
     findOne: Session.findOne,
+    find: Session.find,
     findOneAndDelete: Session.findOneAndDelete,
     messageDeleteMany: Message.deleteMany,
     documentDeleteMany: Document.deleteMany,
@@ -180,6 +181,7 @@ test("deletes a project session and cleans Session, Message, Document and projec
   const deleted = { messages: [], documents: [], vectors: [] };
   const session = { id: "project-del", type: "project" };
   Session.findOne = async () => session;
+  Session.find = () => ({ select: () => ({ lean: async () => [] }) });
   Session.findOneAndDelete = async () => session;
   Message.deleteMany = async (filter) => { deleted.messages.push(filter); return { deletedCount: 1 }; };
   Document.deleteMany = async (filter) => { deleted.documents.push(filter); return { deletedCount: 1 }; };
@@ -198,10 +200,73 @@ test("deletes a project session and cleans Session, Message, Document and projec
     assert.ok(deleted.vectors.every((call) => call.collection === COLLECTION_NAME));
   } finally {
     Session.findOne = originals.findOne;
+    Session.find = originals.find;
     Session.findOneAndDelete = originals.findOneAndDelete;
     Message.deleteMany = originals.messageDeleteMany;
     Document.deleteMany = originals.documentDeleteMany;
     qdrant.getCollections = originals.getCollections;
     qdrant.delete = originals.delete;
+  }
+});
+
+test("getRagScopeFilter uses projectId for project subsessions", () => {
+  assert.deepEqual(
+    getRagScopeFilter({ type: "chat", projectId: "proj-1" }, "chat-1"),
+    { must: [{ key: "projectSessionId", match: { value: "proj-1" } }] },
+  );
+  assert.deepEqual(
+    getRagScopeFilter({ type: "chat", projectId: null }, "chat-2"),
+    { must: [{ is_empty: { key: "projectSessionId" } }] },
+  );
+});
+
+test("GET /sessions filters by projectId and DELETE /sessions/:id cascades project subsessions", async () => {
+  const originals = {
+    aggregate: Session.aggregate,
+    findOne: Session.findOne,
+    find: Session.find,
+    findOneAndDelete: Session.findOneAndDelete,
+    sessionDeleteMany: Session.deleteMany,
+    messageDeleteMany: Message.deleteMany,
+    documentDeleteMany: Document.deleteMany,
+    getCollections: qdrant.getCollections,
+    qdrantDelete: qdrant.delete,
+  };
+  let lastPipeline = null;
+  const deleted = { sessions: [], messages: [] };
+  Session.aggregate = async (pipeline) => {
+    lastPipeline = pipeline;
+    return [{ id: "child-1", type: "chat", projectId: "proj-1", messages: [] }];
+  };
+  Session.findOne = async () => ({ id: "proj-1", type: "project" });
+  Session.find = () => ({ select: () => ({ lean: async () => [{ id: "child-1" }, { id: "child-2" }] }) });
+  Session.findOneAndDelete = async () => ({ id: "proj-1", type: "project" });
+  Session.deleteMany = async (filter) => { deleted.sessions.push(filter); };
+  Message.deleteMany = async (filter) => { deleted.messages.push(filter); };
+  Document.deleteMany = async () => {};
+  qdrant.getCollections = async () => ({ collections: [] });
+  qdrant.delete = async () => {};
+  try {
+    const listRes = await fetch(`${base}/api/sessions?projectId=proj-1`);
+    assert.equal(listRes.status, 200);
+    assert.deepEqual(lastPipeline[0], { $match: { projectId: "proj-1" } });
+
+    const delRes = await fetch(`${base}/api/sessions/proj-1`, { method: "DELETE" });
+    assert.equal(delRes.status, 200);
+    assert.deepEqual(deleted.sessions, [{ projectId: "proj-1" }]);
+    assert.deepEqual(deleted.messages, [
+      { sessionId: { $in: ["child-1", "child-2"] } },
+      { sessionId: "proj-1" },
+    ]);
+  } finally {
+    Session.aggregate = originals.aggregate;
+    Session.findOne = originals.findOne;
+    Session.find = originals.find;
+    Session.findOneAndDelete = originals.findOneAndDelete;
+    Session.deleteMany = originals.sessionDeleteMany;
+    Message.deleteMany = originals.messageDeleteMany;
+    Document.deleteMany = originals.documentDeleteMany;
+    qdrant.getCollections = originals.getCollections;
+    qdrant.delete = originals.qdrantDelete;
   }
 });

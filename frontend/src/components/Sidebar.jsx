@@ -53,7 +53,7 @@ export default function Sidebar({ sessions, activeSessionId, loading, theme, col
       <Button variant="outlined" fullWidth onClick={onNewProject} disabled={loading} sx={sectionButton}>+ New Project</Button>
       {filtered.filter((session) => session.type === "project").map(renderSession)}
       <Typography sx={{ ...sectionHeading, mt: 2 }}>Chats</Typography>
-      {filtered.filter((session) => session.type !== "project").map(renderSession)}
+      {filtered.filter((session) => session.type !== "project" && !session.projectId).map(renderSession)}
       {!filtered.length && <Box sx={{ p: 2, textAlign: "center", color: "text.secondary" }}><Typography variant="body2">No results found.</Typography></Box>}
     </div>
     <div style={styles.footer}><button type="button" onClick={onClearAllChats} style={{ background: "none", border: "none", color: colors.textMuted, cursor: "pointer", fontSize: 12, textDecoration: "underline", padding: 0 }}>Clear all chats</button></div>

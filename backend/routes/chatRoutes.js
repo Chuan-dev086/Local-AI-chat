@@ -55,9 +55,12 @@ Rules:
 `,
 };
 
-export const getRagScopeFilter = (session, sessionId) => session?.type === "project"
-  ? { must: [{ key: "projectSessionId", match: { value: sessionId } }] }
-  : { must: [{ is_empty: { key: "projectSessionId" } }] };
+export const getRagScopeFilter = (session, sessionId) => {
+  const projectScopeId = session?.type === "project" ? sessionId : session?.projectId;
+  return projectScopeId
+    ? { must: [{ key: "projectSessionId", match: { value: projectScopeId } }] }
+    : { must: [{ is_empty: { key: "projectSessionId" } }] };
+};
 
 function readStreamToString(stream) {
   return new Promise((resolve, reject) => {
@@ -230,7 +233,10 @@ router.post("/chat", async (req, res) => {
       : "";
 
   let systemMessageContent = customPrompt || SYSTEM_PROMPTS[normalizedMode];
-  const projectSession = typeof sessionId === "string" ? await Session.findOne({ id: sessionId }).lean().catch(() => null) : null;
+  const currentSession = typeof sessionId === "string" ? await Session.findOne({ id: sessionId }).lean().catch(() => null) : null;
+  const projectSession = currentSession?.projectId
+    ? await Session.findOne({ id: currentSession.projectId }).lean().catch(() => null)
+    : currentSession;
   const projectInstruction = typeof projectSession?.systemInstruction === "string" ? projectSession.systemInstruction.trim().slice(0, 4000) : "";
   if (projectInstruction) systemMessageContent = `${projectInstruction}\n\n${systemMessageContent}`;
   let isRagActive = false;
