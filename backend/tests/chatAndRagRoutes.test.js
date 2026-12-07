@@ -106,6 +106,26 @@ test("creates chat and project sessions and falls back to chat for invalid type"
   }
 });
 
+test("does not write messages for a missing session", async () => {
+  const originalFindOne = Session.findOne;
+  const originalBulkWrite = Message.bulkWrite;
+  const writes = [];
+  Session.findOne = async () => null;
+  Message.bulkWrite = async (...args) => { writes.push(args); };
+  try {
+    const response = await fetch(`${base}/api/sessions/missing-session/messages`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }),
+    });
+    assert.equal(response.status, 404);
+    assert.deepEqual(writes, []);
+  } finally {
+    Session.findOne = originalFindOne;
+    Message.bulkWrite = originalBulkWrite;
+  }
+});
+
 test("RAG filters isolate project chunks from global chat documents", () => {
   assert.deepEqual(getRagScopeFilter({ type: "project" }, "p1"), { must: [{ key: "projectSessionId", match: { value: "p1" } }] });
   assert.deepEqual(getRagScopeFilter({ type: "chat" }, "c1"), { must: [{ is_empty: { key: "projectSessionId" } }] });
