@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = "Stop"
-Write-Host "Running script from: $PSCommandPath" -ForegroundColor DarkGray
+Write-Host "Running fast parallel startup script..." -ForegroundColor Cyan
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $BackendDir = Join-Path $Root "backend"
@@ -16,9 +16,30 @@ if (Test-Path $BackendEnv) {
 }
 if ($BackendHost -in @("0.0.0.0", "::", "[::]")) { $BackendHost = "127.0.0.1" }
 
-$BackendHealthUrl = "http://$BackendHost`:$BackendPort/api/health"
-$OllamaTagsUrl = "http://127.0.0.1:11434/api/tags"
-$FrontendUrl = "http://localhost:5173/"
+$BackendHealthUrl = "http://" + $BackendHost + ":" + $BackendPort + "/api/health"
+$OllamaTagsUrl    = "http://127.0.0.1" + ":11434/api/tags"
+$QdrantUrl        = "http://127.0.0.1" + ":6333/collections"
+$FrontendUrl      = "http://127.0.0.1" + ":5173/"
+
+# 引入 Windows API 用于隐藏/最小化 Docker 窗口
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class WinApi {
+  [DllImport("user32.dll")]
+  public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+}
+"@
+
+function Minimize-DockerWindow {
+  $dockerUi = Get-Process -Name "Docker Desktop" -ErrorAction SilentlyContinue
+  foreach ($p in $dockerUi) {
+    if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+      # 6 = Minimize (最小化到任务栏), 0 = Hide (彻底隐藏到右下角托盘)
+      [WinApi]::ShowWindow($p.MainWindowHandle, 6) | Out-Null
+    }
+  }
+}
 
 function Test-DockerReady {
   try {
@@ -39,7 +60,7 @@ function Test-DockerReady {
 }
 
 function Test-HttpReady([string]$Uri) {
-  try { return [bool](Invoke-WebRequest -Uri $Uri -UseBasicParsing -TimeoutSec 3) }
+  try { return [bool](Invoke-WebRequest -Uri $Uri -UseBasicParsing -TimeoutSec 1) }
   catch { return $false }
 }
 
@@ -50,8 +71,8 @@ function Test-LocalPort([int]$Port) {
 function Wait-HttpReady([string]$Name, [string]$Uri, [int]$TimeoutSeconds) {
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
   while ((Get-Date) -lt $deadline) {
-    if (Test-HttpReady $Uri) { Write-Host "$Name is ready: $Uri" -ForegroundColor Green; return }
-    Start-Sleep -Seconds 2
+    if (Test-HttpReady $Uri) { Write-Host "[OK] $Name is ready." -ForegroundColor Green; return }
+    Start-Sleep -Milliseconds 500
   }
   throw "$Name did not become ready within $TimeoutSeconds seconds: $Uri"
 }
@@ -60,10 +81,41 @@ function Start-ProjectTerminal([string]$WorkingDirectory, [string]$Command) {
   $quotedDirectory = $WorkingDirectory.Replace("'", "''")
   $scriptText = "Set-Location -LiteralPath '$quotedDirectory'; $Command"
   $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($scriptText))
-  Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encoded) -WindowStyle Normal | Out-Null
+  Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encoded) -WindowStyle Minimized | Out-Null
 }
 
 try {
+  # 1. 同时触发 Ollama、MongoDB、前端、后端
+  if (-not (Test-HttpReady $OllamaTagsUrl)) {
+    $ollama = Get-Command ollama -ErrorAction SilentlyContinue
+    if (-not $ollama) { throw "Ollama is not running and 'ollama' was not found on PATH." }
+    Write-Host "Starting Ollama..." -ForegroundColor Yellow
+    Start-Process -FilePath $ollama.Source -ArgumentList "serve" -WindowStyle Hidden | Out-Null
+  }
+
+  if (-not (Test-LocalPort 27017)) {
+    $mongoService = Get-Service -Name "MongoDB" -ErrorAction SilentlyContinue
+    if ($mongoService -and $mongoService.Status -ne "Running") {
+      Write-Host "Starting MongoDB service..." -ForegroundColor Yellow
+      try {
+        Start-Service -Name "MongoDB"
+      } catch {
+        throw "Failed to start MongoDB service (try running start-ai-chat.bat as Administrator): $($_.Exception.Message)"
+      }
+    }
+  }
+
+  if (-not (Test-LocalPort 5173)) {
+    Write-Host "Starting Frontend dev server..." -ForegroundColor Yellow
+    Start-ProjectTerminal $FrontendDir "npm.cmd run dev -- --host 127.0.0.1"
+  }
+
+  if (-not (Test-LocalPort $BackendPort)) {
+    Write-Host "Starting Backend dev server..." -ForegroundColor Yellow
+    Start-ProjectTerminal $BackendDir "npm.cmd run dev"
+  }
+
+  # 2. 等待并启动 Docker 与 Qdrant（同时自动最小化 Docker 窗口）
   $ComposeFile = Join-Path $Root "docker-compose.yml"
   if (Test-Path $ComposeFile) {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -72,29 +124,32 @@ try {
 
     if (-not (Test-DockerReady)) {
       $dockerDesktop = @(
+        "$env:LocalAppData\Programs\DockerDesktop\Docker Desktop.exe",
+        "C:\Users\User\AppData\Local\Programs\DockerDesktop\Docker Desktop.exe",
         "C:\Program Files\Docker\Docker\Docker Desktop.exe",
-        "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe",
-        "$env:ProgramW6432\Docker\Docker\Docker Desktop.exe"
+        "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
       ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 
-      if (-not $dockerDesktop) {
-        throw "Docker Desktop is not running and its executable could not be found."
+      if ($dockerDesktop -and -not (Get-Process "Docker Desktop" -ErrorAction SilentlyContinue)) {
+        Write-Host "Launching Docker Desktop in background..." -ForegroundColor Yellow
+        Start-Process -FilePath $dockerDesktop -WindowStyle Minimized | Out-Null
       }
 
-      Write-Host "Starting Docker Desktop and waiting for engine..." -ForegroundColor Yellow
-      Start-Process -FilePath $dockerDesktop | Out-Null
-
+      Write-Host "Waiting for Docker engine..." -ForegroundColor Yellow -NoNewline
       $deadline = (Get-Date).AddSeconds(120)
       while (-not (Test-DockerReady)) {
         if ((Get-Date) -ge $deadline) {
           throw "Docker engine did not become ready within 120 seconds."
         }
+        Minimize-DockerWindow
         Write-Host "." -NoNewline -ForegroundColor Yellow
-        Start-Sleep -Seconds 3
+        Start-Sleep -Seconds 1
       }
-      Write-Host "`nDocker engine is ready!" -ForegroundColor Green
+      Minimize-DockerWindow
+      Write-Host "`n[OK] Docker engine is ready!" -ForegroundColor Green
     } else {
-      Write-Host "Docker engine is already running." -ForegroundColor Green
+      Minimize-DockerWindow
+      Write-Host "[OK] Docker engine is already running." -ForegroundColor Green
     }
 
     Push-Location $Root
@@ -108,61 +163,44 @@ try {
     } finally {
       Pop-Location
     }
-    Write-Host "Docker Compose services are ready." -ForegroundColor Green
-    Wait-HttpReady "Qdrant" "http://127.0.0.1:6333/collections" 90
+    Wait-HttpReady "Qdrant" $QdrantUrl 90
   }
 
-  if (-not (Test-HttpReady $OllamaTagsUrl)) {
-    $ollama = Get-Command ollama -ErrorAction SilentlyContinue
-    if (-not $ollama) { throw "Ollama is not running and 'ollama' was not found on PATH." }
-    Write-Host "Starting Ollama in the background..."
-    Start-Process -FilePath $ollama.Source -ArgumentList "serve" -WindowStyle Hidden | Out-Null
-    Wait-HttpReady "Ollama" $OllamaTagsUrl 120
-  } else {
-    Write-Host "Ollama is already running." -ForegroundColor Green
-  }
-
-  if (-not (Test-LocalPort 27017)) {
-    $mongoService = Get-Service -Name "MongoDB" -ErrorAction SilentlyContinue
-    if ($mongoService -and $mongoService.Status -ne "Running") {
-      Write-Host "Starting the MongoDB Windows service..."
-      try {
-        Start-Service -Name "MongoDB"
-      } catch {
-        throw "Failed to start MongoDB service (try running start-ai-chat.bat as Administrator): $($_.Exception.Message)"
-      }
-      $deadline = (Get-Date).AddSeconds(45)
-      while (-not (Test-LocalPort 27017) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
-    }
-  }
+  # 3. 统一验收所有服务
+  $deadline = (Get-Date).AddSeconds(45)
+  while (-not (Test-LocalPort 27017) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
   if (-not (Test-LocalPort 27017)) {
     throw "MongoDB is not listening on localhost:27017. Start MongoDB and retry."
   }
-  Write-Host "MongoDB is ready on port 27017." -ForegroundColor Green
+  Write-Host "[OK] MongoDB is ready." -ForegroundColor Green
 
-  if (Test-LocalPort $BackendPort) {
-    if (-not (Test-HttpReady $BackendHealthUrl)) {
-      throw "Port $BackendPort is occupied, but the Local AI Chat health endpoint did not respond. No backend process was started."
-    }
-    Write-Host "Backend is already running." -ForegroundColor Green
-  } else {
-    Start-ProjectTerminal $BackendDir "npm.cmd run dev"
-    Wait-HttpReady "Backend" $BackendHealthUrl 90
-  }
+  Wait-HttpReady "Ollama" $OllamaTagsUrl 120
+  Wait-HttpReady "Backend" $BackendHealthUrl 90
+  Wait-HttpReady "Frontend" $FrontendUrl 90
 
-  if (Test-LocalPort 5173) {
-    if (-not (Test-HttpReady $FrontendUrl)) {
-      throw "Port 5173 is occupied, but the frontend did not respond. No frontend process was started."
-    }
-    Write-Host "Frontend is already running." -ForegroundColor Green
-  } else {
-    Start-ProjectTerminal $FrontendDir "npm.cmd run dev -- --host 127.0.0.1"
-    Wait-HttpReady "Frontend" $FrontendUrl 90
-  }
-
+  # 4. 打开默认浏览器并直接通过系统底层 API 强制最大化全屏
   Start-Process $FrontendUrl
-  Write-Host "Local AI Chat is open in your browser." -ForegroundColor Green
+  
+  $browsers = @("brave", "chrome", "msedge", "firefox", "opera", "vivaldi")
+  $deadline = (Get-Date).AddSeconds(8)
+  while ((Get-Date) -lt $deadline) {
+    $targetBrowser = Get-Process | Where-Object {
+      ($browsers -contains $_.ProcessName.ToLower()) -and
+      ($_.MainWindowHandle -ne [IntPtr]::Zero) -and
+      ($_.MainWindowTitle -match '(?i)(frontend|AI Chat|5173)')
+    } | Select-Object -First 1
+
+    if ($targetBrowser) {
+      # 3 = SW_SHOWMAXIMIZED（系统级窗口最大化指令，不依赖按键，100%生效）
+      [WinApi]::ShowWindow($targetBrowser.MainWindowHandle, 3) | Out-Null
+      break
+    }
+    Start-Sleep -Milliseconds 300
+  }
+
+  Write-Host "`nAll services ready! Local AI Chat is open in full screen." -ForegroundColor Green
 } catch {
   Write-Host "`nStartup failed: $($_.Exception.Message)" -ForegroundColor Red
   exit 1
 }
+
