@@ -3,7 +3,8 @@ import mongoose from "mongoose";
 
 const messageSchema = new mongoose.Schema(
   {
-    id: { type: String, required: true, unique: true },
+    // Unique per session (see compound index below), not globally.
+    id: { type: String, required: true },
     sessionId: { type: String, required: true, index: true }, // 关联字段，建立索引以提升查询性能
     role: { type: String, enum: ["user", "assistant"], required: true },
     content: { type: String, required: true },
@@ -27,5 +28,8 @@ const messageSchema = new mongoose.Schema(
     timestamps: true,
   },
 );
+
+// Matches the { sessionId, id } upsert filter used when syncing messages.
+messageSchema.index({ sessionId: 1, id: 1 }, { unique: true });
 
 export const Message = mongoose.model("Message", messageSchema);

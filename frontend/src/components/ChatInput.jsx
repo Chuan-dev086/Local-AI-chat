@@ -37,6 +37,7 @@ import {
 import { useState, useRef } from "react";
 import { getChatInputStyles } from "../theme/theme";
 import { processImageFile } from "../utils/imageFile";
+import { DEFAULT_MODEL_OPTIONS } from "../hooks/useAppSettings";
 
 function ChatInput({
   input,
@@ -76,7 +77,8 @@ function ChatInput({
   const [modelAnchor, setModelAnchor] = useState(null);
   const [parameterOpen, setParameterOpen] = useState(false);
   const fileInputRef = useRef(null);
-  const defaults = { temperature: 0.7, top_p: 0.9, num_ctx: 4096 };
+  // Single source of truth for the reset/changed indicator.
+  const defaults = DEFAULT_MODEL_OPTIONS;
   const optionsChanged = modelOptions && Object.keys(defaults).some((key) => modelOptions[key] !== defaults[key]);
 
   const handleFileChange = (e) => {
@@ -602,7 +604,7 @@ function ChatInput({
             <Typography gutterBottom>Top P: {modelOptions?.top_p?.toFixed(2)}</Typography>
             <Slider value={modelOptions?.top_p ?? 0.9} min={0.1} max={1} step={0.05} onChange={(_, value) => onUpdateModelOption?.("top_p", value)} valueLabelDisplay="auto" />
             <Typography gutterBottom>Context window: {modelOptions?.num_ctx}</Typography>
-            <Slider value={modelOptions?.num_ctx ?? 4096} min={2048} max={16384} step={null} marks={[{ value: 2048, label: "2K" }, { value: 4096, label: "4K" }, { value: 8192, label: "8K" }, { value: 16384, label: "16K" }]} onChange={(_, value) => onUpdateModelOption?.("num_ctx", value)} valueLabelDisplay="auto" />
+            <Slider value={modelOptions?.num_ctx ?? DEFAULT_MODEL_OPTIONS.num_ctx} min={2048} max={16384} step={null} marks={[{ value: 2048, label: "2K" }, { value: 4096, label: "4K" }, { value: 8192, label: "8K" }, { value: 16384, label: "16K" }]} onChange={(_, value) => onUpdateModelOption?.("num_ctx", value)} valueLabelDisplay="auto" />
           </DialogContent>
           <DialogActions><Button onClick={onResetModelOptions}>Reset to Defaults</Button><Button onClick={() => setParameterOpen(false)} variant="contained">Done</Button></DialogActions>
         </Dialog>

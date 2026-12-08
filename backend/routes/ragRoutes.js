@@ -3,6 +3,7 @@ import multer from "multer";
 import fs from "fs/promises";
 import { MAX_PDF_CHARS, MAX_UPLOAD_MB } from "../config/env.js";
 import { upload } from "../middleware/upload.js";
+import { requireAllowedOrigin } from "../middleware/cors.js";
 import {
   COLLECTION_NAME,
   getDocumentDisplayName,
@@ -20,6 +21,7 @@ export function setRagQdrantClientForTests(client) { ragQdrant = client; }
 
 router.post(
   "/rag/upload",
+  requireAllowedOrigin,
   (req, res, next) => {
     upload.single("file")(req, res, async (err) => {
       if (err) {
@@ -51,8 +53,13 @@ router.post(
 
     const filePath = req.file.path;
     const originalName = normalizeOriginalName(req.file.originalname);
-    const sessionId = typeof req.body?.sessionId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(req.body.sessionId) ? req.body.sessionId : "";
-    if (!sessionId) { await fs.unlink(filePath).catch(() => {}); return res.status(400).json({ error: "Valid sessionId is required." }); }
+    // sessionId is optional: omitted means a global document, otherwise it must be a valid project id.
+    const rawSessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId.trim() : "";
+    if (rawSessionId && !/^[A-Za-z0-9_-]{1,128}$/.test(rawSessionId)) {
+      await fs.unlink(filePath).catch(() => {});
+      return res.status(400).json({ error: "Invalid sessionId." });
+    }
+    const projectSessionId = rawSessionId;
 
     console.log(`\n📥 [RAG] Received file: ${originalName}`);
 
@@ -70,12 +77,18 @@ router.post(
       }
 
       // 2. 调用处理函数，解析并存入 Qdrant
-      const projectSessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId : "";
       if (projectSessionId && !(await Session.findOne({ id: projectSessionId, type: "project" }))) {
         await fs.unlink(filePath).catch(() => {});
         return res.status(400).json({ error: "A valid project sessionId is required." });
       }
-      await processDocumentToQdrant(filePath, originalName, projectSessionId || undefined);
+      const { source, chunkCount } = await processDocumentToQdrant(filePath, originalName, projectSessionId || undefined);
+
+      // Keep MongoDB metadata in sync with Qdrant (re-uploads replace the old record).
+      await Document.findOneAndUpdate(
+        { source, sessionId: projectSessionId },
+        { $set: { displayName: getDocumentDisplayName(source).slice(0, 256), chunkCount } },
+        { upsert: true, runValidators: true },
+      );
 
       // 处理完成后，删除本地暂存的临时文件
       await fs.unlink(filePath).catch(() => {});
@@ -108,8 +121,11 @@ router.post(
 );
 
 router.get("/rag/documents", async (req, res) => {
-  const sessionId = typeof req.query.sessionId === "string" ? req.query.sessionId : "";
-  if (!sessionId) return res.json({ documents: [] });
+  // No sessionId lists global documents; otherwise list that project's documents.
+  const sessionId = typeof req.query.sessionId === "string" ? req.query.sessionId.trim() : "";
+  const scopeFilter = sessionId
+    ? { must: [{ key: "sessionId", match: { value: sessionId } }] }
+    : { must: [{ is_empty: { key: "projectSessionId" } }] };
   try {
     const collections = await ragQdrant.getCollections();
     if (!collections.collections.some((item) => item.name === COLLECTION_NAME)) {
@@ -124,12 +140,13 @@ router.get("/rag/documents", async (req, res) => {
         offset,
         with_payload: ["source", "projectSessionId", "sessionId"],
         with_vector: false,
-        filter: { must: [{ key: "sessionId", match: { value: sessionId } }] },
+        filter: scopeFilter,
       });
       for (const point of page.points || []) {
         const source = point.payload?.source;
         if (!source) continue;
-        if (point.payload?.sessionId !== sessionId) continue;
+        // Re-check scope in code as a second guard on top of the Qdrant filter.
+        if (sessionId ? point.payload?.sessionId !== sessionId : point.payload?.projectSessionId) continue;
         grouped.set(source, (grouped.get(source) || 0) + 1);
       }
       offset = page.next_page_offset;

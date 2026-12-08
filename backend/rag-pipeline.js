@@ -5,13 +5,17 @@ import axios from "axios";
 import fs from "fs/promises";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
+// All connection settings come from the shared config so they never drift apart.
+import {
+  COLLECTION_NAME,
+  EMBEDDING_MODEL,
+  MAX_PDF_CHARS,
+  OLLAMA_URL,
+  QDRANT_URL,
+} from "./config/env.js";
 
-// --- 配置 ---
-const OLLAMA_URL = process.env.OLLAMA_URL || "http://localhost:11434";
-const EMBEDDING_MODEL = "nomic-embed-text";
-const QDRANT_URL = "http://localhost:6333";
-export const COLLECTION_NAME = "my_knowledge_base";
-const MAX_PDF_CHARS = Number(process.env.MAX_PDF_CHARS) || 2000000;
+// Re-exported for existing importers of rag-pipeline.js.
+export { COLLECTION_NAME };
 
 export const qdrant = new QdrantClient({ url: QDRANT_URL });
 
@@ -202,6 +206,7 @@ async function ensureCollectionExists() {
  * 5. 主流程
  * @param {string} filePath - 本地暂存文件路径
  * @param {string} [originalName] - 原始文件名，用于 Qdrant payload.source 及防重复替换
+ * @returns {Promise<{source: string, chunkCount: number}>} Indexed document metadata.
  */
 export async function processDocumentToQdrant(filePath, originalName, projectSessionId) {
   const docSource = projectSessionId ? `projects/${projectSessionId}/${originalName || path.basename(filePath)}` : (originalName || path.basename(filePath));
@@ -275,6 +280,7 @@ export async function processDocumentToQdrant(filePath, originalName, projectSes
   }
 
   console.log(`🎉 RAG 数据管道处理完成，文档 "${docSource}" 成功入库 ${points.length} 个切片！`);
+  return { source: docSource, chunkCount: points.length };
 }
 
 export const processPDFToQdrant = processDocumentToQdrant;

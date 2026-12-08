@@ -4,7 +4,7 @@ import { fetchModels, requestJson, isAbortError } from "../api/chatApi";
 const THEME_KEY = "local_ai_chat_theme";
 const SIDEBAR_KEY = "local_ai_chat_sidebar_collapsed";
 const MODEL_OPTIONS_KEY = "local_ai_chat_model_options";
-export const DEFAULT_MODEL_OPTIONS = { temperature: 0.7, top_p: 0.9, num_ctx: 4096 };
+export const DEFAULT_MODEL_OPTIONS = { temperature: 0.7, top_p: 0.9, num_ctx: 8192 };
 export const DEFAULT_MODELS = { chat: "llama3.2:3b", code: "qwen3:4b-instruct-2507-q4_K_M" };
 export const DEFAULT_RAG_MODEL = "qwen3:4b-instruct-2507-q4_K_M";
 export function useAppSettings({ activeSession, patchSession, setNotice } = {}) {

@@ -80,6 +80,8 @@ router.delete("/sessions", async (req, res) => {
     }
     await Session.deleteMany({});
     await Message.deleteMany({});
+    // Project documents are gone with their projects; global documents are kept.
+    await Document.deleteMany({ sessionId: { $ne: "" } });
     console.log(
       `  ${c.yellow}🗑️ [DB] All sessions and messages cleared.${c.reset}`,
     );

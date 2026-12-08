@@ -8,6 +8,7 @@ import {
   MAX_OUTPUT_TOKENS,
   MAX_SYSTEM_PROMPT_LENGTH,
   NUM_BATCH,
+  NUM_CTX,
   RAG_TEMPERATURE,
   RAG_TOP_K,
 } from "../config/env.js";
@@ -81,7 +82,7 @@ function mapUpstreamStatus(upstreamStatus) {
   return 502;
 }
 
-export const DEFAULT_CHAT_OPTIONS = Object.freeze({ temperature: 0.7, top_p: 0.9, num_ctx: 4096 });
+export const DEFAULT_CHAT_OPTIONS = Object.freeze({ temperature: 0.7, top_p: 0.9, num_ctx: NUM_CTX });
 
 export function normalizeChatOptions(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ...DEFAULT_CHAT_OPTIONS };

@@ -12,6 +12,8 @@ import { Session, normalizeSessionType } from "../models/Session.js";
 import { Message } from "../models/Message.js";
 import { Document } from "../models/Document.js";
 import { COLLECTION_NAME, processDocumentToQdrant, qdrant } from "../rag-pipeline.js";
+import { generateTitle } from "../services/ollamaService.js";
+import { CORS_ORIGINS } from "../config/env.js";
 
 const app = express();
 app.use(express.json());
@@ -269,4 +271,49 @@ test("GET /sessions filters by projectId and DELETE /sessions/:id cascades proje
     qdrant.getCollections = originals.getCollections;
     qdrant.delete = originals.qdrantDelete;
   }
+});
+
+test("rejects /rag/upload without an allowlisted Origin", async () => {
+  const form = () => { const body = new FormData(); body.append("file", new Blob(["hello"], { type: "text/plain" }), "a.txt"); return body; };
+  const missing = await fetch(`${base}/api/rag/upload`, { method: "POST", body: form() });
+  assert.equal(missing.status, 403);
+  const foreign = await fetch(`${base}/api/rag/upload`, { method: "POST", headers: { origin: "https://evil.example" }, body: form() });
+  assert.equal(foreign.status, 403);
+  // An allowlisted origin passes the guard and reaches validation (bad sessionId -> 400).
+  const allowed = form();
+  allowed.append("sessionId", "bad id!");
+  const ok = await fetch(`${base}/api/rag/upload`, { method: "POST", headers: { origin: CORS_ORIGINS[0] }, body: allowed });
+  assert.equal(ok.status, 400);
+});
+
+test("generateTitle aborts when Ollama hangs past the timeout", async () => {
+  const originalAdapter = axios.defaults.adapter;
+  // Simulate a hanging request that only settles when aborted.
+  axios.defaults.adapter = (config) => new Promise((_, reject) => {
+    config.signal.addEventListener("abort", () => reject(new axios.CanceledError("aborted")));
+  });
+  try {
+    const started = Date.now();
+    await assert.rejects(generateTitle("prompt", 50), (error) => axios.isCancel(error));
+    assert.ok(Date.now() - started < 2000);
+  } finally {
+    axios.defaults.adapter = originalAdapter;
+  }
+});
+
+test("message ids are unique per session, not globally", () => {
+  assert.notEqual(Message.schema.path("id").options.unique, true);
+  const compound = Message.schema.indexes().find(([fields]) => fields.sessionId === 1 && fields.id === 1);
+  assert.ok(compound, "expected a { sessionId, id } index");
+  assert.equal(compound[1].unique, true);
+});
+
+test("Qdrant URL and embedding model are configurable via env", async () => {
+  process.env.QDRANT_URL = "http://qdrant.test:7333";
+  process.env.EMBEDDING_MODEL = "mxbai-embed-large";
+  const env = await import(`../config/env.js?reload=${Date.now()}`);
+  assert.equal(env.QDRANT_URL, "http://qdrant.test:7333");
+  assert.equal(env.EMBEDDING_MODEL, "mxbai-embed-large");
+  delete process.env.QDRANT_URL;
+  delete process.env.EMBEDDING_MODEL;
 });
