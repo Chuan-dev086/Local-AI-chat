@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { API_BASE, requestJson, syncSessionMessages } from "../api/chatApi";
+import { API_BASE, fetchSessionMessages, requestJson, syncSessionMessages } from "../api/chatApi";
 
 const DEFAULT_MODELS = {
   chat: "llama3.2:3b",
@@ -23,6 +23,8 @@ const createNewSession = (mode = "chat", type = "chat") => ({
     systemPrompt: "",
     systemInstruction: "",
   messages: [],
+  // Brand-new sessions have no server history to fetch.
+  messagesLoaded: true,
   isPinned: false,
   createdAt: nowIso(),
   updatedAt: nowIso(),
@@ -52,6 +54,8 @@ const normalizeSession = (raw) => {
     messages: Array.isArray(raw.messages)
       ? raw.messages.map(normalizeMessage).filter(Boolean)
       : [],
+    // The session list carries no messages; they are loaded on first open.
+    messagesLoaded: Boolean(raw.messagesLoaded),
     isPinned: Boolean(raw.isPinned),
     createdAt: raw.createdAt || nowIso(),
     updatedAt: raw.updatedAt || nowIso(),
@@ -120,6 +124,29 @@ export function useSessions({ setNotice } = {}) {
       cancelled = true;
     };
   }, [setNotice]);
+
+  // Lazily load the active session's messages once. The loaded list stays on the
+  // session object in state, so switching back to it never re-fetches.
+  const activeNeedsMessages = Boolean(activeSession && !activeSession.messagesLoaded);
+  const activeId = activeSession?.id;
+  useEffect(() => {
+    if (!activeNeedsMessages) return undefined;
+    const controller = new AbortController();
+    fetchSessionMessages(activeId, { signal: controller.signal })
+      .then((messages) =>
+        patchSession(activeId, (s) =>
+          s.messagesLoaded
+            ? s
+            : { ...s, messages: messages.map(normalizeMessage).filter(Boolean), messagesLoaded: true },
+        ),
+      )
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        console.error(error);
+        setNotice?.({ severity: "error", message: "Failed to load messages for this chat." });
+      });
+    return () => controller.abort();
+  }, [activeId, activeNeedsMessages, patchSession, setNotice]);
 
   const createSession = useCallback(async (type = "chat", extra = {}) => {
     const base = createNewSession("chat", type === "project" ? "project" : "chat");

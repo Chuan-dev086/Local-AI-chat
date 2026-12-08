@@ -96,7 +96,7 @@ export function normalizeChatOptions(value) {
   };
 }
 
-export function createChatRouter(qdrant, { findSession = (id) => Session.findOne({ id }) } = {}) {
+export function createChatRouter(qdrant, { findSession = (id) => Session.findOne({ id }).lean() } = {}) {
   const router = express.Router();
 
 router.post("/generate-title", async (req, res) => {
@@ -234,7 +234,10 @@ router.post("/chat", async (req, res) => {
       : "";
 
   let systemMessageContent = customPrompt || SYSTEM_PROMPTS[normalizedMode];
-  const currentSession = typeof sessionId === "string" ? await Session.findOne({ id: sessionId }).lean().catch(() => null) : null;
+  // Look up the session once and reuse it for both instructions and RAG scoping.
+  const currentSession = await Promise.resolve()
+    .then(() => findSession(sessionId))
+    .catch(() => null);
   const projectSession = currentSession?.projectId
     ? await Session.findOne({ id: currentSession.projectId }).lean().catch(() => null)
     : currentSession;
@@ -255,8 +258,7 @@ router.post("/chat", async (req, res) => {
   // 👈 新增：如果开启了 RAG，先检索知识库并拼接到 Prompt 里
   if (useRag) {
     try {
-      const session = await findSession(sessionId);
-      const ragFilter = getRagScopeFilter(session, sessionId);
+      const ragFilter = getRagScopeFilter(currentSession, sessionId);
       // 1. 把用户的问题变成向量
       const embedRes = await createEmbedding(message, abortController.signal);
 

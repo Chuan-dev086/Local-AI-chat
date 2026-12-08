@@ -38,3 +38,26 @@ test("parses split NDJSON, multibyte text and RAG metadata", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("planMessageSync appends with POST and truncates with PUT", async () => {
+  const { planMessageSync } = await import("../src/api/chatApi.js");
+  const history = [{ id: "u1" }, { id: "a1" }];
+  const turn = [{ id: "u2" }, { id: "a2" }];
+  assert.deepEqual(planMessageSync(2, history, [...history, ...turn]), { method: "POST", messages: turn });
+  const edited = [{ id: "u1b" }, { id: "a1b" }];
+  assert.deepEqual(planMessageSync(4, [], edited), { method: "PUT", messages: edited });
+});
+
+test("searchSessions encodes the query and project scope", async () => {
+  const { searchSessions } = await import("../src/api/chatApi.js");
+  const originalFetch = globalThis.fetch;
+  let url = null;
+  globalThis.fetch = async (requestUrl) => { url = requestUrl; return new Response(JSON.stringify({ sessions: [{ id: "s1", matchedMessages: [] }] }), { status: 200 }); };
+  try {
+    const sessions = await searchSessions("a&b c", { projectId: "p1" });
+    assert.deepEqual(sessions, [{ id: "s1", matchedMessages: [] }]);
+    assert.match(url, /\/sessions\/search\?q=a%26b\+c&projectId=p1$/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

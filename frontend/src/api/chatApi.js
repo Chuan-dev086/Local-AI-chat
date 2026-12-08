@@ -23,11 +23,12 @@ export function isAbortError(error) {
   return error?.name === "AbortError";
 }
 
-export async function syncSessionMessages(sessionId, messages) {
+// PUT replaces the session's full history; POST upserts only the given messages.
+export async function syncSessionMessages(sessionId, messages, { method = "PUT" } = {}) {
   let response;
   try {
     response = await fetch(`${API_BASE}/sessions/${sessionId}/messages`, {
-      method: "PUT",
+      method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ messages }),
     });
@@ -42,6 +43,27 @@ export async function syncSessionMessages(sessionId, messages) {
   }
 
   return response.json();
+}
+
+// Decide how to persist a finished turn. If the turn was built on the full
+// existing history it only appended messages, so POST just the new ones;
+// otherwise (edit/regenerate truncated the history) PUT the whole list.
+export function planMessageSync(previousCount, baseMessages, finalMessages) {
+  return baseMessages.length === previousCount
+    ? { method: "POST", messages: finalMessages.slice(baseMessages.length) }
+    : { method: "PUT", messages: finalMessages };
+}
+
+export async function fetchSessionMessages(sessionId, { signal } = {}) {
+  const data = await requestJson(`/sessions/${encodeURIComponent(sessionId)}/messages`, { signal });
+  return Array.isArray(data.messages) ? data.messages : [];
+}
+
+export async function searchSessions(q, { projectId, signal } = {}) {
+  const params = new URLSearchParams({ q });
+  if (projectId) params.set("projectId", projectId);
+  const data = await requestJson(`/sessions/search?${params}`, { signal });
+  return Array.isArray(data.sessions) ? data.sessions : [];
 }
 
 // ========================================

@@ -317,3 +317,150 @@ test("Qdrant URL and embedding model are configurable via env", async () => {
   delete process.env.QDRANT_URL;
   delete process.env.EMBEDDING_MODEL;
 });
+
+test("GET /sessions returns metadata only", async () => {
+  const originalAggregate = Session.aggregate;
+  let pipeline = null;
+  Session.aggregate = async (stages) => { pipeline = stages; return [{ id: "s1", type: "chat" }]; };
+  try {
+    const response = await fetch(`${base}/api/sessions?includeMessages=true`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { sessions: [{ id: "s1", type: "chat" }] });
+    assert.ok(!pipeline.some((stage) => stage.$lookup), "session list must never join messages");
+  } finally {
+    Session.aggregate = originalAggregate;
+  }
+});
+
+test("GET /sessions/:id/messages returns one session's messages sorted, 404 when missing", async () => {
+  const originals = { findOne: Session.findOne, find: Message.find };
+  let query = null;
+  let sort = null;
+  Message.find = (filter) => { query = filter; return { sort: (s) => { sort = s; return { lean: async () => [{ id: "m1", role: "user", content: "hi" }] }; } }; };
+  try {
+    Session.findOne = async () => ({ id: "s1" });
+    const ok = await fetch(`${base}/api/sessions/s1/messages`);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { messages: [{ id: "m1", role: "user", content: "hi" }] });
+    assert.deepEqual(query, { sessionId: "s1" });
+    assert.deepEqual(sort, { createdAt: 1 });
+    Session.findOne = async () => null;
+    assert.equal((await fetch(`${base}/api/sessions/nope/messages`)).status, 404);
+  } finally {
+    Session.findOne = originals.findOne;
+    Message.find = originals.find;
+  }
+});
+
+test("POST /sessions/:id/messages upserts only the sent messages and never deletes", async () => {
+  const originals = { findOne: Session.findOne, updateOne: Session.updateOne, bulkWrite: Message.bulkWrite, deleteMany: Message.deleteMany };
+  const writes = [];
+  let deleted = false;
+  Session.findOne = async () => ({ id: "s1" });
+  Session.updateOne = async () => {};
+  Message.bulkWrite = async (ops) => { writes.push(ops); };
+  Message.deleteMany = async () => { deleted = true; };
+  const post = (messages) => fetch(`${base}/api/sessions/s1/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages }) });
+  try {
+    const ok = await post([{ id: "m2", role: "assistant", content: "answer" }]);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { success: true, count: 1 });
+    assert.equal(writes[0].length, 1);
+    assert.deepEqual(writes[0][0].updateOne.filter, { sessionId: "s1", id: "m2" });
+    assert.equal(writes[0][0].updateOne.upsert, true);
+    assert.equal(deleted, false);
+    assert.equal((await post([{ role: "user", content: "no id" }])).status, 400);
+    assert.equal((await post("not-an-array")).status, 400);
+    assert.equal(writes.length, 1);
+  } finally {
+    Object.assign(Session, { findOne: originals.findOne, updateOne: originals.updateOne });
+    Object.assign(Message, { bulkWrite: originals.bulkWrite, deleteMany: originals.deleteMany });
+  }
+});
+
+test("chat request looks up the session exactly once", async () => {
+  const originalAdapter = axios.defaults.adapter;
+  axios.defaults.adapter = async () => { throw new Error("ollama unavailable"); };
+  let lookups = 0;
+  const chatApp = express();
+  chatApp.use(express.json());
+  chatApp.use("/api", createChatRouter({ query: async () => ({ points: [] }) }, { findSession: async () => { lookups += 1; return { id: "s1", type: "chat" }; } }));
+  const chatServer = http.createServer(chatApp);
+  await new Promise((resolve) => chatServer.listen(0, "127.0.0.1", resolve));
+  try {
+    const response = await fetch(`http://127.0.0.1:${chatServer.address().port}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId: "s1", message: "hi", useRag: true }) });
+    assert.equal(response.status, 502);
+    assert.equal(lookups, 1);
+  } finally {
+    axios.defaults.adapter = originalAdapter;
+    await new Promise((resolve) => chatServer.close(resolve));
+  }
+});
+
+// Chainable stand-in for a Mongoose query that resolves to `data`.
+const query = (data, onFilter) => ({ sort() { return this; }, select() { return this; }, limit() { return this; }, lean: async () => data, onFilter });
+
+test("GET /sessions/search matches titles and message content with snippets", async () => {
+  const originals = { sessionFind: Session.find, messageFind: Message.find };
+  const filters = { sessions: [], messages: [] };
+  Session.find = (filter) => {
+    filters.sessions.push(filter);
+    if (filter.title) return query([{ id: "s-title" }]);
+    if (filter.id) return query([{ id: "s-title", title: "Python tips" }, { id: "s-msg", title: "Other" }]);
+    return query([]);
+  };
+  Message.find = (filter) => {
+    filters.messages.push(filter);
+    return query([{ id: "m1", sessionId: "s-msg", content: "I love python" }, { id: "m2", sessionId: "s-msg", content: "python again" }]);
+  };
+  try {
+    const response = await fetch(`${base}/api/sessions/search?q=${encodeURIComponent("python")}`);
+    assert.equal(response.status, 200);
+    const { sessions } = await response.json();
+    assert.deepEqual(sessions.map((s) => s.id), ["s-title", "s-msg"]);
+    assert.deepEqual(sessions[0].matchedMessages, []);
+    assert.deepEqual(sessions[1].matchedMessages.map((m) => m.id), ["m1", "m2"]);
+    assert.ok(filters.sessions[0].title.test("PYTHON"), "title search is case-insensitive");
+    assert.ok(filters.messages[0].content instanceof RegExp);
+  } finally {
+    Session.find = originals.sessionFind;
+    Message.find = originals.messageFind;
+  }
+});
+
+test("GET /sessions/search escapes regex input, scopes to projectId and validates q", async () => {
+  const originals = { sessionFind: Session.find, messageFind: Message.find };
+  const filters = { sessions: [], messages: [] };
+  Session.find = (filter) => { filters.sessions.push(filter); return query(filter.projectId && !filter.title ? [{ id: "child-1" }] : []); };
+  Message.find = (filter) => { filters.messages.push(filter); return query([]); };
+  try {
+    const response = await fetch(`${base}/api/sessions/search?q=${encodeURIComponent("a.*(")}&projectId=proj-1`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { sessions: [] });
+    const titleFilter = filters.sessions.find((f) => f.title);
+    assert.equal(titleFilter.projectId, "proj-1");
+    assert.ok(titleFilter.title.test("xa.*(y") && !titleFilter.title.test("abc"), "special characters are literal");
+    assert.deepEqual(filters.messages[0].sessionId, { $in: ["child-1"] });
+    assert.equal((await fetch(`${base}/api/sessions/search?q=`)).status, 400);
+    assert.equal((await fetch(`${base}/api/sessions/search?q=${"x".repeat(201)}`)).status, 400);
+  } finally {
+    Session.find = originals.sessionFind;
+    Message.find = originals.messageFind;
+  }
+});
+
+test("PUT /sessions/:id/messages rejects messages without an id", async () => {
+  const originals = { findOne: Session.findOne, bulkWrite: Message.bulkWrite, deleteMany: Message.deleteMany };
+  const calls = [];
+  Session.findOne = async () => ({ id: "s1" });
+  Message.bulkWrite = async () => { calls.push("bulkWrite"); };
+  Message.deleteMany = async () => { calls.push("deleteMany"); };
+  try {
+    const response = await fetch(`${base}/api/sessions/s1/messages`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: [{ id: "m1", role: "user", content: "ok" }, { role: "user", content: "no id" }] }) });
+    assert.equal(response.status, 400);
+    assert.deepEqual(calls, [], "nothing is written or deleted");
+  } finally {
+    Object.assign(Session, { findOne: originals.findOne });
+    Object.assign(Message, { bulkWrite: originals.bulkWrite, deleteMany: originals.deleteMany });
+  }
+});

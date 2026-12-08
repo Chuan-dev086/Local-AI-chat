@@ -1,7 +1,10 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, IconButton, InputAdornment, TextField, Typography } from "@mui/material";
 import { PushPin, PushPinOutlined, Search } from "@mui/icons-material";
 import { getSidebarStyles, getThemeStyles } from "../theme/theme";
+import { searchSessions } from "../api/chatApi";
+
+const SEARCH_DEBOUNCE_MS = 300;
 
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function HighlightText({ text, highlight, isDark }) {
@@ -16,11 +19,31 @@ export default function Sidebar({ sessions, activeSessionId, loading, theme, col
   const [editingSessionId, setEditingSessionId] = useState(null);
   const [editingTitle, setEditingTitle] = useState("");
   const renameInputRef = useRef(null);
+  // Server-side search results keyed by session id, for the query they answer.
+  const [searchResult, setSearchResult] = useState({ query: "", hits: new Map() });
+  const trimmedQuery = searchQuery.trim();
+
+  // Debounce typing, then ask the backend; abort stale requests.
+  useEffect(() => {
+    if (!trimmedQuery) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      searchSessions(trimmedQuery, { signal: controller.signal })
+        .then((hits) => setSearchResult({ query: trimmedQuery, hits: new Map(hits.map((hit) => [hit.id, hit.matchedMessages || []])) }))
+        .catch((error) => { if (!controller.signal.aborted) console.error("Search failed:", error); });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [trimmedQuery]);
+
   const filtered = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return sessions.map((session) => ({ ...session, matchedMessages: query ? session.messages.filter((message) => message.content.toLowerCase().includes(query)).slice(0, 3) : [] }))
-      .filter((session) => !query || session.title.toLowerCase().includes(query) || session.matchedMessages.length);
-  }, [sessions, searchQuery]);
+    if (!trimmedQuery) return sessions.map((session) => ({ ...session, matchedMessages: [] }));
+    // Until results for this exact query arrive, fall back to a local title match.
+    if (searchResult.query !== trimmedQuery) {
+      const query = trimmedQuery.toLowerCase();
+      return sessions.filter((session) => session.title.toLowerCase().includes(query)).map((session) => ({ ...session, matchedMessages: [] }));
+    }
+    return sessions.filter((session) => searchResult.hits.has(session.id)).map((session) => ({ ...session, matchedMessages: searchResult.hits.get(session.id) }));
+  }, [sessions, trimmedQuery, searchResult]);
 
   const renderSession = (session) => {
     const isActive = session.id === activeSessionId;

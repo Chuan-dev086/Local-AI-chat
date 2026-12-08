@@ -1,5 +1,4 @@
 import express from "express";
-import { randomUUID } from "crypto";
 import {
   MAX_IMAGE_BYTES,
   MAX_MESSAGES_PER_SESSION,
@@ -27,34 +26,143 @@ export function normalizeRagSources(value) {
   return sources.length ? sources : undefined;
 }
 
+// Validate a messages payload and build Mongo upsert operations for it.
+// Shared by the full-replace PUT and the incremental POST routes.
+// Returns { error } on invalid input, otherwise { valid, bulkOps }.
+export function prepareMessageUpserts(sessionId, messages) {
+  if (!Array.isArray(messages)) {
+    return { error: "messages must be an array." };
+  }
+
+  // Every message needs a client id so later syncs can address it.
+  if (messages.some((m) => !m || typeof m.id !== "string" || !m.id || m.id.length > 128)) {
+    return { error: "Each message must have a string id (max 128 chars)." };
+  }
+
+  // Cap the number of messages per request
+  if (messages.length > MAX_MESSAGES_PER_SESSION) {
+    return { error: `Too many messages (max ${MAX_MESSAGES_PER_SESSION}).` };
+  }
+
+  // Reject the whole request if any image exceeds the size limit
+  for (const m of messages) {
+    if (m && typeof m.imageBase64 === "string" && m.imageBase64.trim()) {
+      if (getImageByteLength(m.imageBase64) > MAX_IMAGE_BYTES) {
+        return {
+          error: `Image size exceeds limit of ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))}MB.`,
+        };
+      }
+    }
+  }
+
+  // Keep valid roles with string content; assistant messages must be non-empty
+  const valid = messages.filter(
+    (m) =>
+      m &&
+      (m.role === "user" || m.role === "assistant") &&
+      typeof m.content === "string" &&
+      (m.role === "user" || m.content.trim() !== ""),
+  );
+
+  // Cap the length of each message
+  for (const m of valid) {
+    if (m.content.length > MAX_MESSAGE_CONTENT_LENGTH) {
+      return {
+        error: `Message content exceeds limit (${MAX_MESSAGE_CONTENT_LENGTH} chars).`,
+      };
+    }
+  }
+
+  const bulkOps = valid.map((m) => {
+    const msgId = m.id;
+    return {
+      updateOne: {
+        filter: { sessionId, id: msgId },
+        update: {
+          $set: {
+            id: msgId,
+            sessionId,
+            role: m.role,
+            content: m.content,
+            file: typeof m.file === "string" ? m.file : undefined,
+            fileContent: typeof m.fileContent === "string" ? m.fileContent : undefined,
+            imageBase64: typeof m.imageBase64 === "string" ? m.imageBase64 : undefined,
+            mimeType: typeof m.mimeType === "string" ? m.mimeType : undefined,
+            ragSources: normalizeRagSources(m.ragSources),
+            createdAt: typeof m.createdAt === "string" ? m.createdAt : new Date().toISOString(),
+          },
+        },
+        upsert: true,
+      },
+    };
+  });
+
+  return { valid, bulkOps };
+}
+
+// ========================================
+// Search session titles and message content
+// ========================================
+export const MAX_SEARCH_QUERY_LENGTH = 200;
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+router.get("/sessions/search", async (req, res) => {
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const projectId = typeof req.query.projectId === "string" ? req.query.projectId.trim() : "";
+  if (!q || q.length > MAX_SEARCH_QUERY_LENGTH) {
+    return res.status(400).json({ error: `q must be 1-${MAX_SEARCH_QUERY_LENGTH} characters.` });
+  }
+  try {
+    // ponytail: case-insensitive regex scans every message (O(n)); fine for a
+    // local single-user DB. Upgrade path: a MongoDB text index + $text query.
+    const pattern = new RegExp(escapeRegex(q), "i");
+    const scopeIds = projectId
+      ? (await Session.find({ projectId }).select("id").lean()).map((s) => s.id)
+      : null;
+
+    const [titleHits, messageHits] = await Promise.all([
+      Session.find({ ...(projectId ? { projectId } : {}), title: pattern }).select("id").lean(),
+      Message.find({ ...(scopeIds ? { sessionId: { $in: scopeIds } } : {}), content: pattern })
+        .select("id sessionId content")
+        .limit(200)
+        .lean(),
+    ]);
+
+    // Keep up to 3 matching message snippets per session.
+    const snippets = new Map();
+    for (const m of messageHits) {
+      const list = snippets.get(m.sessionId) || [];
+      if (list.length < 3) list.push({ id: m.id, content: m.content.slice(0, 200) });
+      snippets.set(m.sessionId, list);
+    }
+    const ids = [...new Set([...titleHits.map((s) => s.id), ...snippets.keys()])];
+    const sessions = ids.length
+      ? await Session.find({ id: { $in: ids } }).sort({ isPinned: -1, updatedAt: -1 }).lean()
+      : [];
+
+    res.json({
+      sessions: sessions.map((s) => ({ ...s, type: s.type || "chat", matchedMessages: snippets.get(s.id) || [] })),
+    });
+  } catch (error) {
+    console.error("[Sessions] Search failed:", error.message);
+    res.status(500).json({ error: "Failed to search sessions." });
+  }
+});
+
 router.get("/sessions", async (req, res) => {
   try {
     const projectId = typeof req.query.projectId === "string" ? req.query.projectId.trim() : "";
+    // Metadata only; messages are fetched per session via GET /sessions/:id/messages.
     const sessions = await Session.aggregate([
       ...(projectId ? [{ $match: { projectId } }] : []),
       { $sort: { isPinned: -1, updatedAt: -1 } },
-      {
-        $lookup: {
-          from: "messages",
-          localField: "id",
-          foreignField: "sessionId",
-          as: "messages",
-        },
-      },
-      {
-        $addFields: {
-          type: { $ifNull: ["$type", "chat"] },
-          messages: {
-            $sortArray: { input: "$messages", sortBy: { createdAt: 1 } },
-          },
-        },
-      },
+      { $addFields: { type: { $ifNull: ["$type", "chat"] } } },
     ]);
 
     res.json({ sessions });
   } catch (error) {
     console.error(
-      "[Sessions] Failed to fetch sessions with messages via aggregation:",
+      "[Sessions] Failed to fetch sessions:",
       error.message,
     );
     res.status(500).json({ error: "Failed to fetch chat sessions." });
@@ -262,90 +370,19 @@ router.put("/sessions/:id/messages", async (req, res) => {
       return res.status(404).json({ error: "Session not found." });
     }
 
-    const { messages } = req.body ?? {};
-
-    if (!Array.isArray(messages)) {
-      return res.status(400).json({ error: "messages must be an array." });
+    const prepared = prepareMessageUpserts(id, req.body?.messages);
+    if (prepared.error) {
+      return res.status(400).json({ error: prepared.error });
     }
+    const { valid, bulkOps } = prepared;
 
-    // E3: 消息数量上限
-    if (messages.length > MAX_MESSAGES_PER_SESSION) {
-      return res.status(400).json({
-        error: `消息数量超出上限 (${MAX_MESSAGES_PER_SESSION} 条)。`,
-      });
-    }
-
-    // 校验图片大小：任何一张图片超过限制，直接拒绝整个请求
-    for (const m of messages) {
-      if (m && typeof m.imageBase64 === "string" && m.imageBase64.trim()) {
-        if (getImageByteLength(m.imageBase64) > MAX_IMAGE_BYTES) {
-          return res.status(400).json({
-            error: `Image size exceeds limit of ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))}MB.`,
-          });
-        }
-      }
-    }
-
-    // 过滤：role 合法 + content 是字符串 + assistant 必须有非空内容
-    const valid = messages.filter(
-      (m) =>
-        m &&
-        (m.role === "user" || m.role === "assistant") &&
-        typeof m.content === "string" &&
-        (m.role === "user" || m.content.trim() !== ""),
-    );
-
-    // E3: 单条 content 长度上限
-    for (const m of valid) {
-      if (m.content.length > MAX_MESSAGE_CONTENT_LENGTH) {
-        return res.status(400).json({
-          error: `单条消息内容超出长度上限 (${MAX_MESSAGE_CONTENT_LENGTH} 字符)。`,
-        });
-      }
-    }
-
-    // E1: 先写后清
-    // 1. 对本次所有消息做 upsert（全部成功后才继续）
-    if (valid.length > 0) {
-      const bulkOps = valid.map((m) => {
-        const msgId =
-          typeof m.id === "string" && m.id ? m.id : `msg_${randomUUID()}`;
-        return {
-          updateOne: {
-            filter: { sessionId: id, id: msgId },
-            update: {
-              $set: {
-                id: msgId,
-                sessionId: id,
-                role: m.role,
-                content: m.content,
-                file: typeof m.file === "string" ? m.file : undefined,
-                fileContent:
-                  typeof m.fileContent === "string"
-                    ? m.fileContent
-                    : undefined,
-                imageBase64:
-                  typeof m.imageBase64 === "string" ? m.imageBase64 : undefined,
-                mimeType:
-                  typeof m.mimeType === "string" ? m.mimeType : undefined,
-                ragSources: normalizeRagSources(m.ragSources),
-                createdAt:
-                  typeof m.createdAt === "string"
-                    ? m.createdAt
-                    : new Date().toISOString(),
-              },
-            },
-            upsert: true,
-          },
-        };
-      });
+    // 1. Upsert every message first; only continue if all writes succeed
+    if (bulkOps.length > 0) {
       await Message.bulkWrite(bulkOps, { ordered: false });
     }
 
     // 2. 仅在写入全部成功后，删除不在本次列表中的旧消息
-    const validIds = valid
-      .map((m) => (typeof m.id === "string" && m.id ? m.id : null))
-      .filter(Boolean);
+    const validIds = valid.map((m) => m.id);
     await Message.deleteMany({ sessionId: id, id: { $nin: validIds } });
 
     // 更新 session 的 updatedAt，维持会话列表排序
@@ -359,6 +396,58 @@ router.put("/sessions/:id/messages", async (req, res) => {
   } catch (error) {
     console.error("[Messages] Failed to sync messages:", error.message);
     res.status(500).json({ error: "Failed to sync session messages." });
+  }
+});
+
+// ========================================
+// Fetch messages of one session on demand
+// ========================================
+router.get("/sessions/:id/messages", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id || typeof id !== "string" || id.length > 128) {
+      return res.status(400).json({ error: "Invalid session id." });
+    }
+    if (!(await Session.findOne({ id }))) {
+      return res.status(404).json({ error: "Session not found." });
+    }
+    // createdAt is an ISO string, so lexical sort is chronological.
+    const messages = await Message.find({ sessionId: id }).sort({ createdAt: 1 }).lean();
+    res.json({ messages });
+  } catch (error) {
+    console.error("[Messages] Failed to fetch messages:", error.message);
+    res.status(500).json({ error: "Failed to fetch session messages." });
+  }
+});
+
+// ========================================
+// Incrementally upsert new or changed messages (never deletes)
+// ========================================
+router.post("/sessions/:id/messages", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id || typeof id !== "string" || id.length > 128) {
+      return res.status(400).json({ error: "Invalid session id." });
+    }
+    if (!(await Session.findOne({ id }))) {
+      return res.status(404).json({ error: "Session not found." });
+    }
+
+    const prepared = prepareMessageUpserts(id, req.body?.messages);
+    if (prepared.error) {
+      return res.status(400).json({ error: prepared.error });
+    }
+    const { bulkOps } = prepared;
+
+    if (bulkOps.length > 0) {
+      await Message.bulkWrite(bulkOps, { ordered: false });
+    }
+    await Session.updateOne({ id }, { $set: { updatedAt: new Date() } });
+
+    res.json({ success: true, count: bulkOps.length });
+  } catch (error) {
+    console.error("[Messages] Failed to upsert messages:", error.message);
+    res.status(500).json({ error: "Failed to upsert session messages." });
   }
 });
 
