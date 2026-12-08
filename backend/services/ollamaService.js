@@ -42,6 +42,27 @@ export function createEmbedding(prompt, signal) {
   );
 }
 
+// Embed many texts in one call via Ollama's batch /api/embed endpoint.
+// Returns one vector per input, in input order; throws if the response is malformed.
+export async function createEmbeddings(inputs, { signal, timeout = OLLAMA_TIMEOUT_MS } = {}) {
+  const response = await axios.post(
+    `${OLLAMA_URL}/api/embed`,
+    { model: EMBEDDING_MODEL, input: inputs },
+    { timeout, signal },
+  );
+  const embeddings = response.data?.embeddings;
+  if (
+    !Array.isArray(embeddings) ||
+    embeddings.length !== inputs.length ||
+    !embeddings.every((vector) => Array.isArray(vector) && vector.length > 0)
+  ) {
+    throw new Error(
+      `Ollama /api/embed returned ${Array.isArray(embeddings) ? embeddings.length : "no"} embeddings for ${inputs.length} inputs.`,
+    );
+  }
+  return embeddings;
+}
+
 export function createChatStream({ model, messages, options }, signal) {
   return axios.post(
     `${OLLAMA_URL}/api/chat`,

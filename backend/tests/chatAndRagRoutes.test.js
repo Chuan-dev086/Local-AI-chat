@@ -40,7 +40,7 @@ test("keeps old document vectors when the new batch upsert fails", async () => {
     throw new Error("upsert failed");
   };
   qdrant.delete = async (...args) => { calls.push({ type: "delete", args }); };
-  axios.defaults.adapter = async () => ({ data: { embedding: Array(768).fill(0.1) }, status: 200, statusText: "OK", headers: {}, config: {} });
+  axios.defaults.adapter = async (config) => ({ data: { embeddings: JSON.parse(config.data).input.map(() => Array(768).fill(0.1)) }, status: 200, statusText: "OK", headers: {}, config });
   try {
     await assert.rejects(processDocumentToQdrant("document.txt", "document.txt"), /upsert failed/);
     assert.deepEqual(calls.map(({ type }) => type), ["upsert"]);
@@ -463,4 +463,75 @@ test("PUT /sessions/:id/messages rejects messages without an id", async () => {
     Object.assign(Session, { findOne: originals.findOne });
     Object.assign(Message, { bulkWrite: originals.bulkWrite, deleteMany: originals.deleteMany });
   }
+});
+
+test("createEmbeddings sends one batch request and validates the response", async () => {
+  const { createEmbeddings } = await import("../services/ollamaService.js");
+  const { EMBEDDING_MODEL } = await import("../config/env.js");
+  const originalAdapter = axios.defaults.adapter;
+  const requests = [];
+  try {
+    axios.defaults.adapter = async (config) => {
+      requests.push({ url: config.url, body: JSON.parse(config.data) });
+      return { data: { embeddings: [[0.1, 0.2], [0.3, 0.4]] }, status: 200, statusText: "OK", headers: {}, config };
+    };
+    assert.deepEqual(await createEmbeddings(["a", "b"]), [[0.1, 0.2], [0.3, 0.4]]);
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, /\/api\/embed$/);
+    assert.deepEqual(requests[0].body, { model: EMBEDDING_MODEL, input: ["a", "b"] });
+
+    // Count mismatch or malformed vectors must fail loudly, never store misaligned chunks.
+    axios.defaults.adapter = async (config) => ({ data: { embeddings: [[0.1]] }, status: 200, statusText: "OK", headers: {}, config });
+    await assert.rejects(createEmbeddings(["a", "b"]), /1 embeddings for 2 inputs/);
+    axios.defaults.adapter = async (config) => ({ data: { embedding: [0.1] }, status: 200, statusText: "OK", headers: {}, config });
+    await assert.rejects(createEmbeddings(["a"]), /no embeddings/);
+  } finally {
+    axios.defaults.adapter = originalAdapter;
+  }
+});
+
+test("processDocumentToQdrant embeds chunks in batches and keeps chunk order", async () => {
+  const { EMBED_BATCH_SIZE } = await import("../rag-pipeline.js");
+  const originals = { readFile: fs.readFile, getCollections: qdrant.getCollections, upsert: qdrant.upsert, delete: qdrant.delete, adapter: axios.defaults.adapter };
+  const batchSizes = [];
+  let upserted = null;
+  // ~110KB of text -> ~80 chunks of 1500 chars, i.e. several embed batches.
+  fs.readFile = async () => Array.from({ length: 2000 }, (_, i) => `Sentence number ${i} talks about something useful here.`).join(" ");
+  qdrant.getCollections = async () => ({ collections: [{ name: COLLECTION_NAME }] });
+  qdrant.upsert = async (_collection, { points }) => { upserted = points; };
+  qdrant.delete = async () => {};
+  axios.defaults.adapter = async (config) => {
+    const { input } = JSON.parse(config.data);
+    batchSizes.push(input.length);
+    // Encode each chunk's length in its vector so alignment can be verified.
+    return { data: { embeddings: input.map((text) => [text.length]) }, status: 200, statusText: "OK", headers: {}, config };
+  };
+  try {
+    const { chunkCount } = await processDocumentToQdrant("doc.txt", "doc.txt");
+    assert.ok(batchSizes.length > 1, "expected more than one batch");
+    assert.ok(batchSizes.every((size) => size <= EMBED_BATCH_SIZE));
+    assert.equal(batchSizes.reduce((a, b) => a + b, 0), chunkCount);
+    assert.ok(upserted.every((point) => point.vector[0] === point.payload.text.length), "vectors stay aligned with chunks");
+  } finally {
+    Object.assign(fs, { readFile: originals.readFile });
+    Object.assign(qdrant, { getCollections: originals.getCollections, upsert: originals.upsert, delete: originals.delete });
+    axios.defaults.adapter = originals.adapter;
+  }
+});
+
+test("host check blocks rebinding on loopback and allows LAN IPs only when bound to 0.0.0.0", async () => {
+  const { createHostCheck } = await import("../middleware/hostCheck.js");
+  const run = (check, host) => {
+    let status = 200;
+    const res = { status(code) { status = code; return this; }, json() { return this; } };
+    check({ headers: { host } }, res, () => {});
+    return status;
+  };
+  const loopback = createHostCheck({ bindHost: "127.0.0.1", port: 5000 });
+  for (const host of ["localhost:5000", "127.0.0.1:5000", "[::1]:5000", "localhost"]) assert.equal(run(loopback, host), 200, host);
+  for (const host of ["192.168.1.20:5000", "evil.example:5000", "localhost:6000", "", undefined]) assert.equal(run(loopback, host), 403, String(host));
+
+  const lan = createHostCheck({ bindHost: "0.0.0.0", port: 5000 });
+  for (const host of ["192.168.1.20:5000", "10.0.0.5", "[fe80::1]:5000", "localhost:5000"]) assert.equal(run(lan, host), 200, host);
+  for (const host of ["evil.example:5000", "attacker.com", "192.168.1.20:6000"]) assert.equal(run(lan, host), 403, host);
 });

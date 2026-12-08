@@ -8,7 +8,6 @@ MongoDB 存会话和消息，Ollama 做聊天与 embedding，Qdrant 做 RAG 向�
 ## 关键文件
 - backend/server.js：所有路由（sessions、chat 流式、generate-title、rag/upload）
 - backend/rag-pipeline.js：PDF 解析 → 切块 → embedding → 写入 Qdrant
-- backend/rag-chat.js、rag-query.js：命令行测试脚本
 - backend/models/Session.js、Message.js
 - frontend/src/App.jsx：状态与所有会话操作
 - frontend/src/api/chatApi.js：API 封装与 NDJSON 流读取

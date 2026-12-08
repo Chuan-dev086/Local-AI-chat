@@ -1,18 +1,16 @@
 // backend/rag-pipeline.js
 import { PDFParse } from "pdf-parse";
 import { QdrantClient } from "@qdrant/js-client-rest";
-import axios from "axios";
 import fs from "fs/promises";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
 // All connection settings come from the shared config so they never drift apart.
 import {
   COLLECTION_NAME,
-  EMBEDDING_MODEL,
   MAX_PDF_CHARS,
-  OLLAMA_URL,
   QDRANT_URL,
 } from "./config/env.js";
+import { createEmbeddings } from "./services/ollamaService.js";
 
 // Re-exported for existing importers of rag-pipeline.js.
 export { COLLECTION_NAME };
@@ -163,21 +161,9 @@ export function splitTextIntoChunks(text, chunkSize = 1500, overlap = 200) {
   return chunks;
 }
 
-/**
- * 3. 调用 Ollama 生成文本的向量
- */
-async function generateEmbedding(text) {
-  try {
-    const response = await axios.post(`${OLLAMA_URL}/api/embeddings`, {
-      model: EMBEDDING_MODEL,
-      prompt: text,
-    }, { timeout: 30000 });
-    return response.data.embedding;
-  } catch (error) {
-    console.error("❌ 生成向量失败:", error.message);
-    throw error;
-  }
-}
+// Chunks sent per /api/embed request. ponytail: fixed size keeps request bodies
+// bounded (~48KB at 1500 chars/chunk); tune if your Ollama host has more headroom.
+export const EMBED_BATCH_SIZE = 32;
 
 /**
  * 4. 确保 Qdrant 中的集合存在
@@ -234,11 +220,16 @@ export async function processDocumentToQdrant(filePath, originalName, projectSes
   const batchId = uuidv4();
   await ensureCollectionExists();
 
-  console.log("🧠 正在为每个文本块生成向量...");
+  console.log(`Embedding ${chunks.length} chunks in batches of ${EMBED_BATCH_SIZE}...`);
+  const vectors = [];
+  for (let start = 0; start < chunks.length; start += EMBED_BATCH_SIZE) {
+    vectors.push(...(await createEmbeddings(chunks.slice(start, start + EMBED_BATCH_SIZE))));
+  }
+
   const points = [];
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
-    const vector = await generateEmbedding(chunk);
+    const vector = vectors[i];
     points.push({
       id: uuidv4(),
       vector: vector,
@@ -251,10 +242,6 @@ export async function processDocumentToQdrant(filePath, originalName, projectSes
         ...(projectSessionId ? { sessionId: projectSessionId } : {}),
       },
     });
-
-    if ((i + 1) % 5 === 0) {
-      console.log(`   已处理 ${i + 1}/${chunks.length} 个块...`);
-    }
   }
 
   console.log(`📤 正在将 ${points.length} 个向量点存入 Qdrant...`);

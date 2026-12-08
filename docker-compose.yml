@@ -1,7 +1,8 @@
-version: "3.8"
 services:
   qdrant:
-    image: qdrant/qdrant:latest
+    # Pinned so upgrades are deliberate (storage formats can change between versions).
+    image: qdrant/qdrant:v1.20.0
+    restart: unless-stopped
     ports:
       - "127.0.0.1:6333:6333" # REST API
       - "127.0.0.1:6334:6334" # gRPC

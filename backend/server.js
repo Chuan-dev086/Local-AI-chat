@@ -1,6 +1,7 @@
 import express from "express";
 import { connectDB } from "./db.js";
 import app from "./app.js";
+import { createHostCheck, isLoopbackBind } from "./middleware/hostCheck.js";
 import {
   CORS_ORIGINS,
   HOST,
@@ -20,32 +21,20 @@ process.on("uncaughtException", (error) => {
   process.exit(1);
 });
 
-// DNS rebinding defense: only accept requests whose Host header targets loopback on our port.
-const ALLOWED_HOSTS = new Set([
-  `localhost:${PORT}`,
-  `127.0.0.1:${PORT}`,
-  `[::1]:${PORT}`,
-  "localhost",
-  "127.0.0.1",
-]);
-
-function hostCheck(req, res, next) {
-  const host = typeof req.headers.host === "string" ? req.headers.host.toLowerCase() : "";
-  if (ALLOWED_HOSTS.has(host)) return next();
-  return res.status(403).json({ error: "Forbidden" });
-}
+// DNS rebinding defense; see middleware/hostCheck.js for the allowed hosts.
+const hostCheck = createHostCheck({ bindHost: HOST, port: PORT });
 
 const guardedApp = express();
 guardedApp.use(hostCheck);
 guardedApp.use(app);
 
 connectDB().then(() => {
-  const isLoopback = ["127.0.0.1", "localhost", "::1"].includes(HOST);
-  if (!isLoopback) {
+  if (!isLoopbackBind(HOST)) {
     console.warn("\n" + "=".repeat(70));
     console.warn(`[SECURITY WARNING] Server is bound to a non-loopback host: ${HOST}`);
     console.warn("There is currently NO authentication or access control enabled.");
     console.warn("Exposing this server to LAN or public network carries serious security risks!");
+    console.warn("LAN clients must use the server's IP address and be listed in CORS_ORIGINS.");
     console.warn("=".repeat(70) + "\n");
   }
 
