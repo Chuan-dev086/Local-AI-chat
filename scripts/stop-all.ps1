@@ -16,7 +16,7 @@ function Stop-ProjectListener([int]$Port, [string]$Service) {
     if (-not $process) { continue }
     $commandLine = [string]$process.CommandLine
 
-    # 向上追溯最多 6 层父进程，收集整条调用链的命令行，并找到最顶层的项目终端窗口
+    # Trace up to 6 parent processes to find the top-level project terminal window
     $chainCmds = @($commandLine)
     $targetPid = $processId
     $curr = $process
@@ -43,7 +43,6 @@ function Stop-ProjectListener([int]$Port, [string]$Service) {
     }
 
     if ($isProjectProcess -and $isExpectedCommand) {
-      # 顺便查找该终端树下的 OpenConsole.exe（Windows Terminal 标签页宿主进程）
       $consoleProcs = Get-CimInstance Win32_Process -Filter "ParentProcessId = $targetPid AND Name = 'OpenConsole.exe'" -ErrorAction SilentlyContinue
 
       taskkill /PID $targetPid /T /F 2>$null | Out-Null
@@ -58,28 +57,24 @@ function Stop-ProjectListener([int]$Port, [string]$Service) {
   }
 }
 
-# 1. 限定只在主流浏览器中匹配标题为 frontend / AI Chat / 5173 的标签页并发送 Ctrl+W
-Add-Type -AssemblyName Microsoft.VisualBasic
-Add-Type -AssemblyName System.Windows.Forms
-$browsers = @("brave", "chrome", "msedge", "firefox", "opera", "vivaldi")
-$browserProcs = Get-Process | Where-Object {
-  ($browsers -contains $_.ProcessName.ToLower()) -and
-  ($_.MainWindowTitle -match '(?i)^(frontend|AI Chat|Local AI Chat|.*5173)')
-}
-foreach ($proc in $browserProcs) {
-  try {
-    [Microsoft.VisualBasic.Interaction]::AppActivate($proc.Id) | Out-Null
-    Start-Sleep -Milliseconds 150
-    [System.Windows.Forms.SendKeys]::SendWait("^w")
-    Write-Host "Closed browser tab in $($proc.ProcessName) ($($proc.MainWindowTitle))." -ForegroundColor Green
-  } catch { }
+# 1. Close the dedicated Local AI Chat browser instance by its isolated user-data-dir flag (works even when minimized or hidden)
+$appBrowserProcs = Get-CimInstance Win32_Process -Filter "Name = 'brave.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -like "*local-ai-chat-browser*" }
+
+if ($appBrowserProcs) {
+  foreach ($proc in $appBrowserProcs) {
+    Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+  }
+  Write-Host "Closed dedicated Local AI Chat browser window." -ForegroundColor Green
+} else {
+  Write-Host "Dedicated Local AI Chat browser window is not running."
 }
 
-# 2. 关闭前端 (5173) 和后端 (5000) 及其终端窗口
+# 2. Stop frontend (5173) and backend (5000) along with their terminal windows
 Stop-ProjectListener 5173 "Frontend"
 Stop-ProjectListener $BackendPort "Backend"
 
-# 3. 安全停止容器并彻底关闭 Docker Desktop
+# 3. Stop Docker Compose services safely and close Docker Desktop
 $ComposeFile = Join-Path $Root "docker-compose.yml"
 if (Test-Path $ComposeFile) {
   if (Get-Command docker -ErrorAction SilentlyContinue) {

@@ -21,7 +21,7 @@ $OllamaTagsUrl    = "http://127.0.0.1" + ":11434/api/tags"
 $QdrantUrl        = "http://127.0.0.1" + ":6333/collections"
 $FrontendUrl      = "http://127.0.0.1" + ":5173/"
 
-# 引入 Windows API 用于隐藏/最小化 Docker 窗口
+# Import Windows API to minimize Docker Desktop and maximize the browser window
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -31,11 +31,11 @@ public class WinApi {
 }
 "@
 
-function Minimize-DockerWindow {
+function Hide-DockerWindow {
   $dockerUi = Get-Process -Name "Docker Desktop" -ErrorAction SilentlyContinue
   foreach ($p in $dockerUi) {
     if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
-      # 6 = Minimize (最小化到任务栏), 0 = Hide (彻底隐藏到右下角托盘)
+      # 6 = Minimize to taskbar
       [WinApi]::ShowWindow($p.MainWindowHandle, 6) | Out-Null
     }
   }
@@ -85,7 +85,7 @@ function Start-ProjectTerminal([string]$WorkingDirectory, [string]$Command) {
 }
 
 try {
-  # 1. 同时触发 Ollama、MongoDB、前端、后端
+  # 1. Start Ollama, MongoDB, Frontend, and Backend in parallel
   if (-not (Test-HttpReady $OllamaTagsUrl)) {
     $ollama = Get-Command ollama -ErrorAction SilentlyContinue
     if (-not $ollama) { throw "Ollama is not running and 'ollama' was not found on PATH." }
@@ -115,7 +115,7 @@ try {
     Start-ProjectTerminal $BackendDir "npm.cmd run dev"
   }
 
-  # 2. 等待并启动 Docker 与 Qdrant（同时自动最小化 Docker 窗口）
+  # 2. Wait for Docker Desktop and start Qdrant (keep Docker window minimized)
   $ComposeFile = Join-Path $Root "docker-compose.yml"
   if (Test-Path $ComposeFile) {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -141,14 +141,14 @@ try {
         if ((Get-Date) -ge $deadline) {
           throw "Docker engine did not become ready within 120 seconds."
         }
-        Minimize-DockerWindow
+        Hide-DockerWindow
         Write-Host "." -NoNewline -ForegroundColor Yellow
         Start-Sleep -Seconds 1
       }
-      Minimize-DockerWindow
+      Hide-DockerWindow
       Write-Host "`n[OK] Docker engine is ready!" -ForegroundColor Green
     } else {
-      Minimize-DockerWindow
+      Hide-DockerWindow
       Write-Host "[OK] Docker engine is already running." -ForegroundColor Green
     }
 
@@ -166,7 +166,7 @@ try {
     Wait-HttpReady "Qdrant" $QdrantUrl 90
   }
 
-  # 3. 统一验收所有服务
+  # 3. Verify all backend and infrastructure services are ready
   $deadline = (Get-Date).AddSeconds(45)
   while (-not (Test-LocalPort 27017) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
   if (-not (Test-LocalPort 27017)) {
@@ -178,24 +178,39 @@ try {
   Wait-HttpReady "Backend" $BackendHealthUrl 90
   Wait-HttpReady "Frontend" $FrontendUrl 90
 
-  # 4. 打开默认浏览器并直接通过系统底层 API 强制最大化全屏
-  Start-Process $FrontendUrl
-  
-  $browsers = @("brave", "chrome", "msedge", "firefox", "opera", "vivaldi")
-  $deadline = (Get-Date).AddSeconds(8)
-  while ((Get-Date) -lt $deadline) {
-    $targetBrowser = Get-Process | Where-Object {
-      ($browsers -contains $_.ProcessName.ToLower()) -and
-      ($_.MainWindowHandle -ne [IntPtr]::Zero) -and
-      ($_.MainWindowTitle -match '(?i)(frontend|AI Chat|5173)')
-    } | Select-Object -First 1
+  # 4. Launch an isolated normal Brave window (with full address bar & tabs) and maximize it via Win32 API
+  $AppProfileDir = Join-Path $env:TEMP "local-ai-chat-browser"
+  $bravePath = "C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"
 
-    if ($targetBrowser) {
-      # 3 = SW_SHOWMAXIMIZED（系统级窗口最大化指令，不依赖按键，100%生效）
-      [WinApi]::ShowWindow($targetBrowser.MainWindowHandle, 3) | Out-Null
-      break
+  if (Test-Path -LiteralPath $bravePath) {
+    Write-Host "Opening Local AI Chat in isolated Brave window..." -ForegroundColor Cyan
+    Start-Process -FilePath $bravePath -ArgumentList @(
+      "--new-window",
+      "--user-data-dir=`"$AppProfileDir`"",
+      "--no-first-run",
+      "--no-default-browser-check",
+      $FrontendUrl
+    ) | Out-Null
+
+    $deadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $deadline) {
+      $appCim = Get-CimInstance Win32_Process -Filter "Name = 'brave.exe' AND CommandLine LIKE '%local-ai-chat-browser%'" -ErrorAction SilentlyContinue
+      $maximized = $false
+      foreach ($c in $appCim) {
+        $p = Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue
+        if ($p -and $p.MainWindowHandle -ne [IntPtr]::Zero) {
+          # 3 = SW_SHOWMAXIMIZED
+          [WinApi]::ShowWindow($p.MainWindowHandle, 3) | Out-Null
+          $maximized = $true
+          break
+        }
+      }
+      if ($maximized) { break }
+      Start-Sleep -Milliseconds 300
     }
-    Start-Sleep -Milliseconds 300
+  } else {
+    Write-Host "[WARN] Brave not found at $bravePath, falling back to default browser." -ForegroundColor Yellow
+    Start-Process $FrontendUrl
   }
 
   Write-Host "`nAll services ready! Local AI Chat is open in full screen." -ForegroundColor Green
@@ -203,4 +218,3 @@ try {
   Write-Host "`nStartup failed: $($_.Exception.Message)" -ForegroundColor Red
   exit 1
 }
-
